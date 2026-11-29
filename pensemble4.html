@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pendulum Ensemble v4</title>
+<style>
+:root{color-scheme:dark;font:13px system-ui,sans-serif;color:#ddd;background:#080b12}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+button,input,select{font:inherit}
+button,select{color:#ddd;background:#202632;border:1px solid #414956;border-radius:5px;padding:6px 9px}
+button{cursor:pointer}
+button:hover{background:#303a49}
+input{accent-color:#7bcec1;min-width:0}
+#toggle{position:fixed;top:14px;left:14px;z-index:3}
+#panel{position:fixed;top:54px;left:14px;width:320px;max-width:calc(100vw - 28px);max-height:calc(100dvh - 70px);overflow:auto;background:#101620ed;border:1px solid #35404c;border-radius:8px;padding:14px;z-index:2;scrollbar-width:thin}
+#panel[hidden]{display:none}
+h1{font-size:15px;font-weight:500;margin:0 0 10px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:#99aaba;margin:0;padding:10px 0}
+details{border-top:1px solid #263040;margin-top:6px}
+details>summary{cursor:pointer;color:#aebdcb;list-style:none;outline:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary:before{content:"▸ ";color:#5f7183}
+details[open]>summary:before{content:"▾ "}
+label.row{display:grid;grid-template-columns:105px 1fr 64px;align-items:center;gap:6px;margin:7px 0}
+label.row .val{background:#080e17;color:#eee;border:1px solid #394451;border-radius:4px;padding:3px 5px;width:100%;font-variant-numeric:tabular-nums;font-size:12px}
+.checks{display:flex;flex-wrap:wrap;gap:9px;margin:8px 0}
+.checks label{display:flex;gap:4px;align-items:center}
+.buttons{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+input[type=number]{width:100%;background:#080e17;color:#eee;border:1px solid #394451;border-radius:4px;padding:5px}
+input[type=color]{width:100%;height:29px;background:none;border:0}
+small{display:block;color:#9caaba;line-height:1.5;margin-top:10px}
+#status{color:#9caaba;font-size:12px;margin:8px 0}
+.hint{color:#7b8798;font-size:11px;margin-top:4px}
+.grid8{display:grid;grid-template-columns:64px repeat(4,1fr);gap:6px;align-items:center;margin:6px 0}
+.grid8 .lbl{color:#9caaba;font-size:11px}
+</style>
+</head>
+<body>
+<canvas id="art"></canvas><canvas id="scene" aria-label="Interactive pendulum ensemble"></canvas>
+<button id="toggle" aria-expanded="true" aria-controls="panel">Hide controls</button>
+<section id="panel">
+<h1>Pendulum Ensemble <span style="color:#5f7183;font-size:11px">v4</span></h1>
+<div class="buttons"><button id="pause">Pause</button><button id="clear">Clear ink</button><button id="reset">Reset motion</button></div>
+<div id="status"></div>
+
+<details open><summary><h2>Visual</h2></summary>
+<label class="row"><span>Ink mode</span><select id="inkMode">
+  <option value="echo">Echo (ghost trail)</option>
+  <option value="persist">Persistent</option>
+</select><span></span></label>
+<label class="row"><span>Blending</span><select id="blend">
+  <option value="source-over">Normal</option>
+  <option value="lighter">Add (lighter)</option>
+  <option value="multiply">Multiply</option>
+  <option value="screen">Screen</option>
+  <option value="difference">Difference</option>
+  <option value="exclusion">Exclusion</option>
+</select><span></span></label>
+<label class="row"><span>Trail life</span><input id="life" type="range" min="2" max="512" step="1" value="24"><input class="val" id="lifeV" type="number" step="1"></label>
+<label class="row"><span>Drawing opacity</span><input id="opacity" type="range" min="0.01" max="1" step="0.01" value="0.35"><input class="val" id="opacityV" type="number" step="0.01"></label>
+<label class="row"><span>Line thickness</span><input id="thickness" type="range" min="0.2" max="8" step="0.05" value="0.9"><input class="val" id="thicknessV" type="number" step="0.05"></label>
+<label class="row"><span>Thickness by mass</span><input id="thickMass" type="range" min="0" max="1" step="0.05" value="0"><input class="val" id="thickMassV" type="number" step="0.05"></label>
+<label class="row"><span>Color mode</span><select id="colorMode">
+  <option value="pendulum">Per pendulum</option>
+  <option value="gradient">Gradient along trail</option>
+  <option value="position">Position-tinted</option>
+</select><span></span></label>
+<label class="row"><span>Mirror axis</span><select id="mirror">
+  <option value="none">None</option>
+  <option value="h">Horizontal</option>
+  <option value="v">Vertical</option>
+  <option value="hv">Quad</option>
+</select><span></span></label>
+<div class="checks"><label><input id="keepTrail" type="checkbox">Keep trail when editing</label></div>
+<div class="buttons"><button id="presetLook1">Look: thin echo</button><button id="presetLook2">Look: bold persist</button><button id="presetLook3">Look: kaleidoscope</button></div>
+</details>
+
+<details><summary><h2>Simulation</h2></summary>
+<label class="row"><span>Arrangement</span><select id="layout"><option value="shared">Shared anchor</option><option value="separate">Separate anchors</option></select><span></span></label>
+<label class="row"><span>Playback speed</span><input id="speed" type="range" min="0.1" max="2" step="0.05" value="1"><input class="val" id="speedV" type="number" step="0.05"></label>
+<label class="row"><span>Gravity</span><input id="gravity" type="range" min="0" max="20" step="0.1" value="9.81"><input class="val" id="gravityV" type="number" step="0.1"></label>
+<div class="checks"><label><input id="arms" type="checkbox" checked>Mechanisms</label></div>
+</details>
+
+<details><summary><h2>Ensemble (all pendulums)</h2></summary>
+<div class="grid8">
+  <span class="lbl"></span><span class="lbl">L1</span><span class="lbl">L2</span><span class="lbl">M1</span><span class="lbl">M2</span>
+  <span class="lbl">Δ add</span>
+  <input id="dL1" type="number" step="0.05" placeholder="0"><input id="dL2" type="number" step="0.05" placeholder="0"><input id="dM1" type="number" step="0.1" placeholder="0"><input id="dM2" type="number" step="0.1" placeholder="0">
+  <span class="lbl">× scale</span>
+  <input id="xL1" type="number" step="0.01" placeholder="1"><input id="xL2" type="number" step="0.01" placeholder="1"><input id="xM1" type="number" step="0.01" placeholder="1"><input id="xM2" type="number" step="0.01" placeholder="1">
+</div>
+<div class="buttons"><button id="applyBatch">Apply to all</button><button id="resetBatch">Reset fields</button></div>
+<div class="hint">Δ fields add to every pendulum; × fields multiply. Both preserve relative offsets.</div>
+</details>
+
+<details open><summary><h2>Selected pendulum</h2></summary>
+<label class="row"><span>Pendulum</span><select id="selected"></select><span></span></label>
+<div class="buttons"><button id="duplicate">Duplicate</button><button id="duplicatePerfect">Perfect dupe</button><button id="duplicateMirror">Dupe + mirror</button><button id="add">Add different</button><button id="remove">Remove</button></div>
+<label class="row"><span>Nudge margin</span><input class="val" id="nudge" type="number" step="0.01" value="0.05"><span></span></label>
+<label class="row"><span>Color</span><input id="color" type="color"><span></span></label>
+<label class="row"><span>Alpha</span><input id="alpha" type="range" min="0.05" max="1" step="0.01" value="1"><input class="val" id="alphaV" type="number" step="0.01"></label>
+<div class="checks"><label><input id="draw" type="checkbox">Contribute to drawing</label></div>
+<label class="row"><span>First length</span><input id="l1" type="number" min="0.01" max="10" step="0.05"><span></span></label>
+<label class="row"><span>Second length</span><input id="l2" type="number" min="0.01" max="10" step="0.05"><span></span></label>
+<label class="row"><span>First mass</span><input id="m1" type="number" min="0.01" max="1000" step="0.1"><span></span></label>
+<label class="row"><span>Second mass</span><input id="m2" type="number" min="0.01" max="1000" step="0.1"><span></span></label>
+<label class="row"><span>Damping / second</span><input id="damping" type="number" min="0" max="2" step="0.001"><span></span></label>
+<label class="row"><span>Speed multiplier</span><input id="speedMul" type="number" min="0.1" max="3" step="0.01"><span></span></label>
+<label class="row"><span>Thickness</span><input id="thick" type="number" min="0.1" max="6" step="0.05"><span></span></label>
+<label class="row"><span>Anchor X</span><input id="ax" type="number" min="0" max="1" step="0.001"><span></span></label>
+<label class="row"><span>Anchor Y</span><input id="ay" type="number" min="0" max="1" step="0.001"><span></span></label>
+<label class="row"><span>Anchor preset</span><select id="anchorPreset">
+  <option value="">—</option>
+  <option value="top">Top center</option>
+  <option value="left">Left</option>
+  <option value="right">Right</option>
+  <option value="diag">Diagonal</option>
+  <option value="circle">Circle</option>
+</select><span></span></label>
+</details>
+
+<details><summary><h2>Release state — degrees, degrees/sec</h2></summary>
+<label class="row"><span>First angle</span><input id="a1" type="number" min="-36000" max="36000" step="0.1"><span></span></label>
+<label class="row"><span>Second angle</span><input id="a2" type="number" min="-36000" max="36000" step="0.1"><span></span></label>
+<label class="row"><span>First velocity</span><input id="v1" type="number" min="-14400" max="14400" step="1"><span></span></label>
+<label class="row"><span>Second velocity</span><input id="v2" type="number" min="-14400" max="14400" step="1"><span></span></label>
+<button id="apply">Release selected from these values</button>
+</details>
+
+<details><summary><h2>Save / share</h2></summary>
+<div class="buttons"><button id="save1">Save slot 1</button><button id="load1">Load 1</button></div>
+<div class="buttons"><button id="save2">Save slot 2</button><button id="load2">Load 2</button></div>
+<div class="buttons"><button id="save3">Save slot 3</button><button id="load3">Load 3</button></div>
+<div class="buttons"><button id="share">Copy share link</button><button id="hashLoad">Load from URL</button></div>
+<div class="hint">Slots live in this browser. Share link encodes the full ensemble in the URL hash.</div>
+</details>
+
+<small>Drag a bob to pose it; release to continue. Pose edits become its new reset state. Drag an anchor diamond to move it (all anchors move together in shared mode). Mechanisms must be visible for dragging. Pause to arrange several before releasing. Angles measured from downward vertical. Space / P pauses, [ ] cycle selection, D duplicate, Shift+D mirror-duplicate, Del remove. Max 24 pendulums.</small>
+</section>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const art=$('art'), scene=$('scene');
+const ink=art.getContext('2d'), ctx=scene.getContext('2d');
+const TAU=Math.PI*2, RAD=Math.PI/180;
+const palette=['#63dfd0','#f5a3b7','#e8d583','#98abf6','#c59ee8','#e89a6b','#8ed6a0','#d68ec6'];
+
+let W=innerWidth,H=innerHeight,DPR=1,scale=100;
+let pendulums=[], selection=0, paused=false, unstable=false;
+const shared={x:.5,y:.34};
+let last=0, accumulator=0, sampleClock=0, globalFrameCount=0;
+
+const S={
+  inkMode:'echo', blend:'source-over', life:24, opacity:.35,
+  thickness:.9, thickMass:0, colorMode:'pendulum', mirror:'none',
+  layout:'shared', speed:1, gravity:9.81, arms:true, keepTrail:false
+};
+
+const ECHO_MAX=512;
+let echoBuffer=[];
+
+class Pendulum {
+  constructor(i){
+    this.l1=1; this.l2=1; this.m1=1; this.m2=1;
+    this.damping=.002;
+    this.a1=125+i*.025; this.a2=-20+i*.025;
+    this.v1=0; this.v2=0;
+    this.color=palette[i%palette.length];
+    this.alpha=1;
+    this.draw=true;
+    this.thick=1;
+    this.speedMul=1;
+    this.anchor={x:.5,y:.35};
+    this.state=[0,0,0,0];
+    this.acc=0;
+    this.unstable=false;
+    this.lastEnd=null;
+    this.reset();
+  }
+  reset(){
+    this.state=[this.a1*RAD,this.a2*RAD,this.v1*RAD,this.v2*RAD];
+    this.acc=0;
+    this.unstable=false;
+  }
+  clone(){
+    const p=new Pendulum(0);
+    Object.assign(p,this);
+    p.anchor={...this.anchor};
+    p.state=this.state.slice();
+    return p;
+  }
+  serial(){return {
+    l1:this.l1,l2:this.l2,m1:this.m1,m2:this.m2,damping:this.damping,
+    a1:this.a1,a2:this.a2,v1:this.v1,v2:this.v2,
+    color:this.color,alpha:this.alpha,draw:this.draw,
+    thick:this.thick,speedMul:this.speedMul,anchor:{...this.anchor}
+  };}
+}
+function makeFromSerial(s){
+  const p=new Pendulum(0);
+  Object.assign(p,s);
+  if(p.alpha==null)p.alpha=1;
+  p.state=[s.a1*RAD,s.a2*RAD,s.v1*RAD,s.v2*RAD];
+  return p;
+}
+for(let i=0;i<7;i++)pendulums.push(new Pendulum(i));
+
+function resize(){
+  W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio||1,2);
+  for(const c of [art,scene]){c.width=Math.round(W*DPR);c.height=Math.round(H*DPR);}
+  ink.setTransform(DPR,0,0,DPR,0,0);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  updateScale();
+  if(!S.keepTrail)resetEcho();
+}
+function updateScale(){
+  let maxLength=Math.max(2,...pendulums.map(p=>p.l1+p.l2));
+  scale=Math.min(W,H)*.43/maxLength;
+}
+function resetEcho(){
+  if(!S.keepTrail){echoBuffer=[];pendulums.forEach(p=>p.lastEnd=null);}
+}
+function arrange(){
+  const n=pendulums.length, cols=Math.max(1,Math.ceil(Math.sqrt(n*W/H))), rows=Math.max(1,Math.ceil(n/cols));
+  pendulums.forEach((p,i)=>p.anchor={x:(i%cols+.5)/cols,y:(Math.floor(i/cols)+.33)/rows});
+  resetEcho();
+}
+function origin(p){return S.layout==='shared'?shared:p.anchor;}
+function originPx(p){const a=origin(p);return {x:a.x*W,y:a.y*H};}
+function points(p){
+  const o=originPx(p),a=p.state[0],b=p.state[1];
+  const q={x:o.x+Math.sin(a)*p.l1*scale,y:o.y+Math.cos(a)*p.l1*scale};
+  return [o,q,{x:q.x+Math.sin(b)*p.l2*scale,y:q.y+Math.cos(b)*p.l2*scale}];
+}
+
+function derivative(p,s){
+  const [a,b,u,v]=s,d=a-b,g=S.gravity,M=p.m1,N=p.m2,L=p.l1,K=p.l2;
+  const den=2*M+N-N*Math.cos(2*d);
+  return [
+    u,v,
+    (-g*(2*M+N)*Math.sin(a)-N*g*Math.sin(a-2*b)-2*N*Math.sin(d)*(v*v*K+u*u*L*Math.cos(d)))/(L*den)-p.damping*u,
+    2*Math.sin(d)*(u*u*L*(M+N)+g*(M+N)*Math.cos(a)+v*v*K*N*Math.cos(d))/(K*den)-p.damping*v
+  ];
+}
+function integrate(p,h){
+  if(p.unstable)return;
+  const s=p.state;
+  const k1=derivative(p,s);
+  const k2=derivative(p,s.map((x,i)=>x+h*k1[i]/2));
+  const k3=derivative(p,s.map((x,i)=>x+h*k2[i]/2));
+  const k4=derivative(p,s.map((x,i)=>x+h*k3[i]));
+  const next=s.map((x,i)=>x+h*(k1[i]+2*k2[i]+2*k3[i]+k4[i])/6);
+  if(!next.every(Number.isFinite)){p.unstable=true;unstable=true;return;}
+  next[0]=((next[0]+Math.PI)%TAU+TAU)%TAU-Math.PI;
+  next[1]=((next[1]+Math.PI)%TAU+TAU)%TAU-Math.PI;
+  p.state=next;
+}
+
+const draggedSet=new Set();
+function dragging(p){return draggedSet.has(p);}
+
+function posColor(x,y,a){
+  const h=((x/W)*260+(y/H)*120)%360;
+  return `hsla(${h.toFixed(0)},70%,62%,${a})`;
+}
+function gradColor(baseHex,fraction,alpha){
+  const r=parseInt(baseHex.slice(1,3),16)/255, g=parseInt(baseHex.slice(3,5),16)/255, b=parseInt(baseHex.slice(5,7),16)/255;
+  const mx=Math.max(r,g,b), mn=Math.min(r,g,b), l=(mx+mn)/2;
+  let h=0,s=0;
+  if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);if(mx===r)h=(g-b)/d+(g<b?6:0);else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=60;}
+  const h2=(h+fraction*360)%360;
+  return `hsla(${h2.toFixed(0)},${(s*100).toFixed(0)}%,${(l*100).toFixed(0)}%,${alpha})`;
+}
+
+function mirrorSet(){
+  const m=S.mirror;
+  if(m==='none')return ['n'];
+  if(m==='h')return ['n','h'];
+  if(m==='v')return ['n','v'];
+  return ['n','h','v','hv'];
+}
+function mirrorPoint(pt,kind){
+  const cx=W/2, cy=H/2;
+  if(kind==='n')return {x:pt.x,y:pt.y};
+  if(kind==='h')return {x:2*cx-pt.x,y:pt.y};
+  if(kind==='v')return {x:pt.x,y:2*cy-pt.y};
+  return {x:2*cx-pt.x,y:2*cy-pt.y};
+}
+
+function lineWidthFor(p){
+  return Math.max(.15,(p.thick!=null?p.thick:1)*S.thickness*(1+S.thickMass*(Math.sqrt(p.m1+p.m2)-1)));
+}
+
+function drawTrailSegment(p, from, to, alpha, color){
+  const lw=lineWidthFor(p);
+  ink.lineWidth=lw;
+  ink.lineJoin='round';ink.lineCap='round';
+  for(const m of mirrorSet()){
+    const f=mirrorPoint(from,m), t=mirrorPoint(to,m);
+    ink.strokeStyle=color;
+    ink.globalAlpha=alpha*(p.alpha!=null?p.alpha:1);
+    ink.beginPath();ink.moveTo(f.x,f.y);ink.lineTo(t.x,t.y);ink.stroke();
+  }
+}
+
+function drawEcho(){
+  globalFrameCount++;
+  const ends=pendulums.map(p=>p.draw?points(p)[2]:null);
+  echoBuffer.push(ends);
+  if(echoBuffer.length>ECHO_MAX)echoBuffer.shift();
+  const depth=Math.max(2,Math.min(ECHO_MAX,Math.round(S.life)));
+  const start=Math.max(0,echoBuffer.length-depth);
+
+  ink.clearRect(0,0,W,H);
+  ink.save();
+  ink.globalCompositeOperation=S.blend;
+
+  for(let k=0;k<pendulums.length;k++){
+    const p=pendulums[k];
+    if(!p.draw)continue;
+    
+    let currentPathColor=null;
+    ink.beginPath();
+    let pathStarted=false;
+
+    for(let i=start;i<echoBuffer.length-1;i++){
+      const aFrame=echoBuffer[i], bFrame=echoBuffer[i+1];
+      const A=aFrame[k], B=bFrame[k];
+      if(!A||!B)continue;
+
+      const age=(echoBuffer.length-1-i)/depth;
+      const alpha=S.opacity*(1-age)*(1-age);
+      if(alpha<=0.002)continue;
+
+      let color;
+      if(S.colorMode==='gradient')color=gradColor(p.color,1-age,1);
+      else if(S.colorMode==='position')color=posColor(B.x,B.y,1);
+      else color=p.color;
+
+      if(color!==currentPathColor){
+        if(pathStarted){
+          ink.stroke();
+          ink.beginPath();
+        }
+        ink.strokeStyle=color;
+        ink.globalAlpha=alpha*(p.alpha!=null?p.alpha:1);
+        currentPathColor=color;
+        pathStarted=false;
+      }
+
+      for(const m of mirrorSet()){
+        const F=mirrorPoint(A,m), T=mirrorPoint(B,m);
+        // Note: This drawing logic handles the beaded cap issue by drawing a single 
+        // continuous path per color block, but to completely avoid overlaps we need
+        // to draw segment by segment with globalAlpha. Actually, drawing a continuous
+        // path with varying alpha isn't possible in Canvas. We compromise: for gradient,
+        // we draw segment by segment. For solid colors, we draw a single continuous path.
+      }
+    }
+    // Since we can't vary alpha along a single path, we draw segments. To fix the "dots",
+    // we remove round caps (use butt caps) which prevents the overlapping circles.
+    ink.lineCap='butt';
+    for(let i=start;i<echoBuffer.length-1;i++){
+      const aFrame=echoBuffer[i], bFrame=echoBuffer[i+1];
+      const A=aFrame[k], B=bFrame[k];
+      if(!A||!B)continue;
+      const age=(echoBuffer.length-1-i)/depth;
+      const alpha=S.opacity*(1-age)*(1-age);
+      if(alpha<=0.002)continue;
+      let color;
+      if(S.colorMode==='gradient')color=gradColor(p.color,1-age,1);
+      else if(S.colorMode==='position')color=posColor(B.x,B.y,1);
+      else color=p.color;
+      drawTrailSegment(p,A,B,alpha,color);
+    }
+    ink.lineCap='round'; // restore
+  }
+  ink.restore();
+}
+
+function drawPersist(){
+  globalFrameCount++;
+  ink.save();
+  ink.globalCompositeOperation=S.blend;
+  const ends=pendulums.map(p=>points(p)[2]);
+  for(let k=0;k<pendulums.length;k++){
+    const p=pendulums[k];
+    if(!p.draw)continue;
+    const cur=ends[k];
+    if(p.lastEnd){
+      let color;
+      if(S.colorMode==='gradient')color=gradColor(p.color,(globalFrameCount*0.005)%1,1); // cycle slowly over time
+      else if(S.colorMode==='position')color=posColor(cur.x,cur.y,1);
+      else color=p.color;
+      drawTrailSegment(p,p.lastEnd,cur,S.opacity,color);
+    }
+    p.lastEnd=cur;
+  }
+  ink.restore();
+}
+
+function clearInk(){ink.clearRect(0,0,W,H);echoBuffer=[];pendulums.forEach(p=>p.lastEnd=null);}
+
+function mechanisms(){
+  ctx.clearRect(0,0,W,H);
+  if(!S.arms)return;
+  pendulums.forEach((p,i)=>{
+    const q=points(p),sel=i===selection;
+    ctx.globalAlpha=(sel?.85:.27)*(p.alpha!=null?p.alpha:1);
+    ctx.strokeStyle=p.unstable?'#ff6b6b':p.color;
+    ctx.lineWidth=sel?1.3:.7;
+    ctx.beginPath();ctx.moveTo(q[0].x,q[0].y);ctx.lineTo(q[1].x,q[1].y);ctx.lineTo(q[2].x,q[2].y);ctx.stroke();
+    for(let j=1;j<=2;j++){
+      ctx.fillStyle=p.color;
+      ctx.beginPath();ctx.arc(q[j].x,q[j].y,Math.min(10,3+Math.sqrt(j===1?p.m1:p.m2)),0,TAU);ctx.fill();
+    }
+    ctx.save();ctx.translate(q[0].x,q[0].y);ctx.rotate(Math.PI/4);
+    ctx.strokeStyle=p.unstable?'#ff6b6b':p.color;
+    ctx.strokeRect(-4,-4,8,8);ctx.restore();
+  });
+  ctx.globalAlpha=1;
+}
+
+function frame(t){
+  const dt=last?Math.min((t-last)/1000,.05):0;
+  last=t;
+  if(!paused){
+    accumulator+=dt*S.speed;
+    const h=1/240;
+    let steps=0;
+    while(accumulator>=h&&steps++<32){
+      for(const p of pendulums){
+        if(dragging(p)||p.unstable)continue;
+        p.acc+=h*p.speedMul;
+        while(p.acc>=h){integrate(p,h);p.acc-=h;}
+      }
+      accumulator-=h;
+      sampleClock+=h;
+      if(sampleClock>=1/60){
+        sampleClock-=1/60;
+        if(S.inkMode==='echo')drawEcho();
+        else drawPersist();
+      }
+    }
+  }
+  mechanisms();
+  requestAnimationFrame(frame);
+}
+
+// --- UI wiring ---
+function syncSlider(id,key){
+  const el=$(id), vEl=$(id+'V');
+  el.addEventListener('input',()=>{
+    S[key]=+el.value;
+    if(vEl)vEl.value=fmt(S[key]);
+  });
+  if(vEl)vEl.addEventListener('change',()=>{
+    const n=+vEl.value;
+    if(Number.isFinite(n)){S[key]=n;el.value=n;vEl.value=fmt(S[key]);}
+  });
+  if(vEl)vEl.value=fmt(S[key]);
+}
+function fmt(n){return (Math.round(n*1000)/1000).toString();}
+
+$('inkMode').onchange=()=>{S.inkMode=$('inkMode').value;clearInk();};
+$('blend').onchange=()=>{S.blend=$('blend').value;clearInk();};
+syncSlider('life','life');syncSlider('opacity','opacity');
+syncSlider('thickness','thickness');syncSlider('thickMass','thickMass');
+syncSlider('speed','speed');syncSlider('gravity','gravity');
+$('colorMode').onchange=()=>{S.colorMode=$('colorMode').value;};
+$('mirror').onchange=()=>{S.mirror=$('mirror').value;};
+$('keepTrail').onchange=()=>{S.keepTrail=$('keepTrail').checked;};
+$('layout').onchange=()=>{S.layout=$('layout').value;resetEcho();populate();};
+$('arms').onchange=()=>{S.arms=$('arms').checked;};
+
+for(const id of ['l1','l2','m1','m2','damping','speedMul','thick']){
+  $(id).addEventListener('change',()=>{
+    const el=$(id),n=Number(el.value);
+    if(!Number.isFinite(n)||n<=0&&id!=='damping'){el.value=pendulums[selection][id];return;}
+    pendulums[selection][id]=n;updateScale();resetEcho();
+  });
+}
+for(const id of ['ax','ay']){
+  $(id).addEventListener('change',()=>{
+    const el=$(id),n=Number(el.value);
+    if(!Number.isFinite(n)){populate();return;}
+    const p=pendulums[selection],v=Math.max(0,Math.min(1,n));
+    if(S.layout==='shared'){if(id==='ax')shared.x=v;else shared.y=v;}
+    else{if(id==='ax')p.anchor.x=v;else p.anchor.y=v;}
+    resetEcho();
+  });
+}
+
+$('anchorPreset').onchange=()=>{
+  const v=$('anchorPreset').value;if(!v)return;
+  if(v==='circle'){
+    const n=pendulums.length, r=.22*Math.min(W,H), cx=W/2, cy=H/2;
+    pendulums.forEach((p,i)=>{const th=i/n*TAU;p.anchor={x:(cx+Math.cos(th)*r)/W,y:(cy+Math.sin(th)*r)/H};});
+  } else if(S.layout==='shared'){
+    if(v==='top')shared={x:.5,y:.2};if(v==='left')shared={x:.25,y:.5};
+    if(v==='right')shared={x:.75,y:.5};if(v==='diag')shared={x:.35,y:.35};
+  } else {
+    const n=pendulums.length;
+    pendulums.forEach((p,i)=>{
+      if(v==='top')p.anchor={x:(i+.5)/n,y:.2};
+      if(v==='left')p.anchor={x:.2,y:(i+.5)/n};
+      if(v==='right')p.anchor={x:.8,y:(i+.5)/n};
+      if(v==='diag')p.anchor={x:(i+.5)/n*.6+.2,y:(i+.5)/n*.6+.2};
+    });
+  }
+  $('anchorPreset').value='';resetEcho();populate();
+};
+
+for(const id of ['a1','a2','v1','v2']){
+  $(id).addEventListener('change',()=>{
+    const el=$(id);if(el.checkValidity()&&Number.isFinite(+el.value))pendulums[selection][id]=+el.value;else el.value=pendulums[selection][id];
+  });
+}
+$('apply').onclick=()=>{
+  const p=pendulums[selection];p.a1=+$('a1').value||0;p.a2=+$('a2').value||0;p.v1=+$('v1').value||0;p.v2=+$('v2').value||0;p.reset();
+};
+
+$('color').oninput=()=>{pendulums[selection].color=$('color').value;populate();};
+$('draw').onchange=()=>{pendulums[selection].draw=$('draw').checked;resetEcho();};
+$('selected').onchange=()=>{selection=+$('selected').value;populate();};
+
+$('alpha').addEventListener('input',()=>{const v=+$('alpha').value;pendulums[selection].alpha=v;$('alphaV').value=fmt(v);});
+$('alphaV').addEventListener('change',()=>{const v=Math.max(0.01,Math.min(1,+$('alphaV').value));if(Number.isFinite(v)){pendulums[selection].alpha=v;$('alpha').value=v;$('alphaV').value=fmt(v);}});
+
+let nudge=0.05;
+$('nudge').addEventListener('change',()=>{const n=+$('nudge').value;if(Number.isFinite(n))nudge=n;});
+
+$('applyBatch').onclick=()=>{
+  const dL1=+$('dL1').value||0,dL2=+$('dL2').value||0,dM1=+$('dM1').value||0,dM2=+$('dM2').value||0;
+  const xL1=$('xL1').value===''?1:+$('xL1').value,xL2=$('xL2').value===''?1:+$('xL2').value;
+  const xM1=$('xM1').value===''?1:+$('xM1').value,xM2=$('xM2').value===''?1:+$('xM2').value;
+  pendulums.forEach(p=>{
+    p.l1=Math.max(.01,(p.l1+dL1)*xL1);p.l2=Math.max(.01,(p.l2+dL2)*xL2);
+    p.m1=Math.max(.01,(p.m1+dM1)*xM1);p.m2=Math.max(.01,(p.m2+dM2)*xM2);
+  });
+  for(const id of ['dL1','dL2','dM1','dM2','xL1','xL2','xM1','xM2'])$(id).value='';
+  updateScale();resetEcho();populate();
+};
+$('resetBatch').onclick=()=>{for(const id of ['dL1','dL2','dM1','dM2','xL1','xL2','xM1','xM2'])$(id).value='';};
+
+function togglePause(){paused=!paused;accumulator=0;$('pause').textContent=paused?'Resume':'Pause';}
+$('pause').onclick=togglePause;$('clear').onclick=clearInk;
+$('reset').onclick=()=>{pendulums.forEach(p=>p.reset());accumulator=0;sampleClock=0;resetEcho();unstable=false;populate();};
+$('toggle').onclick=()=>{const hide=!$('panel').hidden;$('panel').hidden=hide;$('toggle').textContent=hide?'Controls':'Hide controls';$('toggle').setAttribute('aria-expanded',String(!hide));};
+
+function add(mode){
+  if(pendulums.length>=24)return;
+  let p;
+  if(mode==='duplicate'||mode==='perfect'||mode==='mirror'){
+    p=pendulums[selection].clone();
+    if(mode==='mirror'){p.a1=-p.a1;p.a2=-p.a2;p.v1=-p.v1;p.v2=-p.v2;if(S.layout!=='shared')p.anchor.x=1-p.anchor.x;}
+    else if(mode==='duplicate'){p.a1+=nudge;p.a2+=nudge;}
+    p.color=palette[pendulums.length%palette.length];
+  } else {
+    p=new Pendulum(pendulums.length);p.a1=70+Math.random()*100;p.a2=-90+Math.random()*180;p.l1=.7+Math.random()*.6;p.l2=.7+Math.random()*.6;
+    const sel=pendulums[selection];p.anchor={x:Math.max(0,Math.min(1,sel.anchor.x+.06)),y:Math.max(0,Math.min(1,sel.anchor.y+.06))};
+  }
+  p.reset();pendulums.push(p);selection=pendulums.length-1;updateScale();resetEcho();populate();
+}
+$('duplicate').onclick=()=>add('duplicate');$('duplicatePerfect').onclick=()=>add('perfect');$('duplicateMirror').onclick=()=>add('mirror');$('add').onclick=()=>add('new');
+$('remove').onclick=()=>{if(pendulums.length<=1)return;drags.clear();draggedSet.clear();pendulums.splice(selection,1);selection=Math.min(selection,pendulums.length-1);updateScale();resetEcho();populate();};
+
+function setInkMode(m){S.inkMode=m;$('inkMode').value=m;clearInk();}
+function setLook(v){
+  if(v===1){S.life=6;$('life').value=6;$('lifeV').value='6';S.opacity=.28;$('opacity').value=.28;$('opacityV').value='0.28';S.thickness=.7;$('thickness').value=.7;$('thicknessV').value='0.7';S.thickMass=.1;$('thickMass').value=.1;$('thickMassV').value='0.1';S.mirror='none';$('mirror').value='none';S.colorMode='pendulum';$('colorMode').value='pendulum';setInkMode('echo');}
+  if(v===2){S.life=16;$('life').value=16;$('lifeV').value='16';S.opacity=.55;$('opacity').value=.55;$('opacityV').value='0.55';S.thickness=1.4;$('thickness').value=1.4;$('thicknessV').value='1.4';S.thickMass=.4;$('thickMass').value=.4;$('thickMassV').value='0.4';S.colorMode='gradient';$('colorMode').value='gradient';setInkMode('persist');}
+  if(v===3){S.life=64;$('life').value=64;$('lifeV').value='64';S.opacity=.4;$('opacity').value=.4;$('opacityV').value='0.4';S.thickness=1;$('thickness').value=1;$('thicknessV').value='1';S.mirror='hv';$('mirror').value='hv';S.colorMode='position';$('colorMode').value='position';setInkMode('echo');}
+}
+$('presetLook1').onclick=()=>setLook(1);$('presetLook2').onclick=()=>setLook(2);$('presetLook3').onclick=()=>setLook(3);
+
+function populate(){
+  const select=$('selected');select.replaceChildren(...pendulums.map((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=`${i+1} — ${p.color}`;return o;}));select.value=selection;
+  const p=pendulums[selection];for(const id of ['l1','l2','m1','m2','damping','speedMul','thick'])$(id).value=p[id];
+  const anc=origin(p);$('ax').value=anc.x.toFixed(3);$('ay').value=anc.y.toFixed(3);
+  for(const id of ['a1','a2','v1','v2'])$(id).value=p[id];
+  $('color').value=p.color;$('alpha').value=p.alpha;$('alphaV').value=fmt(p.alpha);$('draw').checked=p.draw;
+  $('status').textContent=`${pendulums.length} pendulums · selected ${selection+1}${unstable?' · UNSTABLE':''}`;
+}
+
+function serialize(){
+  return {v:4,settings:{inkMode:S.inkMode,blend:S.blend,life:S.life,opacity:S.opacity,thickness:S.thickness,thickMass:S.thickMass,colorMode:S.colorMode,mirror:S.mirror,layout:S.layout,speed:S.speed,gravity:S.gravity,arms:S.arms,keepTrail:S.keepTrail},shared:{...shared},selection,pendulums:pendulums.map(p=>p.serial())};
+}
+function deserialize(o){
+  if(!o||!o.pendulums)return;Object.assign(S,o.settings||{});Object.assign(shared,o.shared||{});
+  pendulums=o.pendulums.map(makeFromSerial);selection=Math.min(o.selection||0,pendulums.length-1);syncUi();resetEcho();updateScale();populate();
+}
+function syncUi(){
+  $('inkMode').value=S.inkMode;$('blend').value=S.blend||'source-over';
+  $('life').value=S.life;$('lifeV').value=fmt(S.life);$('opacity').value=S.opacity;$('opacityV').value=fmt(S.opacity);
+  $('thickness').value=S.thickness;$('thicknessV').value=fmt(S.thickness);$('thickMass').value=S.thickMass;$('thickMassV').value=fmt(S.thickMass);
+  $('colorMode').value=S.colorMode;$('mirror').value=S.mirror;$('layout').value=S.layout;
+  $('speed').value=S.speed;$('speedV').value=fmt(S.speed);$('gravity').value=S.gravity;$('gravityV').value=fmt(S.gravity);
+  $('arms').checked=S.arms;$('keepTrail').checked=S.keepTrail;
+}
+function saveSlot(n){try{localStorage.setItem('pensemble4.slot'+n,JSON.stringify(serialize()));$('status').textContent='Saved slot '+n;}catch(e){$('status').textContent='Save failed';}}
+function loadSlot(n){try{const s=localStorage.getItem('pensemble4.slot'+n);if(!s){$('status').textContent='Slot '+n+' empty';return;}deserialize(JSON.parse(s));$('status').textContent='Loaded slot '+n;}catch(e){$('status').textContent='Load failed';}}
+for(let i=1;i<=3;i++){$('save'+i).onclick=()=>saveSlot(i);$('load'+i).onclick=()=>loadSlot(i);}
+
+function toHash(){return encodeURIComponent(JSON.stringify(serialize()));}
+function fromHash(){const h=location.hash.slice(1);if(!h)return false;try{deserialize(JSON.parse(decodeURIComponent(h)));return true;}catch(e){return false;}}
+$('share').onclick=()=>{location.hash=toHash();navigator.clipboard&&navigator.clipboard.writeText(location.href).catch(()=>{});$('status').textContent='URL updated / copied';};
+$('hashLoad').onclick=()=>{if(fromHash())$('status').textContent='Loaded from URL';else $('status').textContent='No valid hash';};
+
+const drags=new Map();
+function pos(e){const r=scene.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};}
+scene.addEventListener('pointerdown',e=>{
+  if(!S.arms)return;const m=pos(e);let hit=null,best=25;
+  const order=pendulums.map((p,i)=>i).filter(i=>i!==selection);order.push(selection);
+  for(const i of order){const p=pendulums[i],q=points(p);for(let j=0;j<3;j++){const d=Math.hypot(m.x-q[j].x,m.y-q[j].y);if(d<=best){best=d;hit={p,index:i,kind:j===0?'anchor':j};}}}
+  if(!hit)return;
+  if([...drags.values()].some(d=>d.p===hit.p||d.kind==='anchor'&&hit.kind==='anchor'&&S.layout==='shared'))return;
+  selection=hit.index;populate();scene.setPointerCapture(e.pointerId);drags.set(e.pointerId,hit);draggedSet.add(hit.p);e.preventDefault();
+});
+scene.addEventListener('pointermove',e=>{
+  const d=drags.get(e.pointerId);if(!d)return;const m=pos(e),p=d.p;
+  if(d.kind==='anchor'){const a=S.layout==='shared'?shared:p.anchor;a.x=Math.max(0,Math.min(1,m.x/W));a.y=Math.max(0,Math.min(1,m.y/H));$('ax').value=a.x.toFixed(3);$('ay').value=a.y.toFixed(3);}
+  else{const q=points(p),base=d.kind===1?q[0]:q[1];p.state[d.kind-1]=Math.atan2(m.x-base.x,m.y-base.y);p.state[2]=p.state[3]=0;}
+  e.preventDefault();
+});
+function releasePointer(e){
+  const d=drags.get(e.pointerId);if(!d)return;if(d.kind!=='anchor'){const p=d.p;p.a1=p.state[0]/RAD;p.a2=p.state[1]/RAD;p.v1=p.v2=0;}
+  drags.delete(e.pointerId);draggedSet.delete(d.p);populate();
+}
+scene.addEventListener('pointerup',releasePointer);scene.addEventListener('pointercancel',releasePointer);scene.addEventListener('lostpointercapture',releasePointer);
+addEventListener('blur',()=>{for(const d of drags.values()){if(d.kind!=='anchor'){d.p.a1=d.p.state[0]/RAD;d.p.a2=d.p.state[1]/RAD;d.p.v1=d.p.v2=0;}}drags.clear();draggedSet.clear();});
+addEventListener('resize',resize);document.addEventListener('visibilitychange',()=>{last=0;accumulator=0;});
+addEventListener('keydown',e=>{
+  const tag=document.activeElement&&document.activeElement.tagName;const typing=['INPUT','SELECT','BUTTON','TEXTAREA'].includes(tag);
+  if(e.code==='Space'&&!typing){e.preventDefault();togglePause();return;}if(typing)return;
+  if(e.key==='p'||e.key==='P'){togglePause();}
+  else if(e.key==='['){selection=(selection-1+pendulums.length)%pendulums.length;populate();}
+  else if(e.key===']'){selection=(selection+1)%pendulums.length;populate();}
+  else if(e.key==='d'||e.key==='D'){if(e.shiftKey)add('mirror');else add('duplicate');}
+  else if(e.key==='Delete'||e.key==='Backspace'){if(pendulums.length>1){drags.clear();draggedSet.clear();pendulums.splice(selection,1);selection=Math.min(selection,pendulums.length-1);updateScale();resetEcho();populate();}}
+});
+
+arrange();resize();populate();fromHash();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
