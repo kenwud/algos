@@ -662,6 +662,12 @@
       gap: 4px;
     }
 
+    .lane-sync-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3px;
+    }
+
     .lane-util-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -714,6 +720,18 @@
       background: var(--accent-cyan-dim);
       border-color: var(--accent-cyan);
       color: var(--accent-cyan);
+    }
+
+    .ctrl-btn.is-master {
+      background: var(--accent-gold-dim);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+
+    .ctrl-btn.is-norm {
+      background: var(--accent-emerald-dim);
+      border-color: var(--accent-emerald);
+      color: var(--accent-emerald);
     }
 
     .ctrl-btn.is-copied {
@@ -842,6 +860,16 @@
     .pitch-badge.shifted {
       border-color: var(--accent-gold);
       color: var(--accent-gold);
+    }
+
+    .pitch-badge.is-synced {
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .pitch-slider:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
     }
 
     .vol-badge.adjusted {
@@ -1274,6 +1302,14 @@
         <button type="button" class="btn-util is-on-amber" id="btn-crash-toggle" title="Slot Machine Crash: fire all enabled, unmuted, unlocked lanes simultaneously when a master spin finishes">
           Crash: ON
         </button>
+
+        <button type="button" class="btn-util" id="btn-sync-toggle" title="Duration-Match Sync: match looped lanes' playbackRate to the reference (M) lane's effective duration">
+          Duration Sync: OFF
+        </button>
+
+        <button type="button" class="btn-util is-on" id="btn-norm-toggle" title="Default-ON peak normalization: boost quiet samples toward -0.2 dBFS (max 10x / +20 dB)">
+          Auto-Norm: ON
+        </button>
       </div>
 
       <div class="control-group">
@@ -1378,6 +1414,9 @@
         previewMode: "mono", // 'mono' | 'poly'
         hoverEnabled: true,
         crashEnabled: true,
+        durationSync: false,
+        syncMasterLane: null, // lane index | null (auto)
+        autoNormDefault: true,
         isSpinning: false,
         isScanning: false,
         nextFolderId: 1,
@@ -1389,6 +1428,10 @@
           loop: false,
           pitch: 0,            // -12 .. +12 semitones
           volume: 1.0,         // 0.0 .. 1.0 gain multiplier
+          syncMult: 1,         // 0.5 | 1 | 2 duration multiplier
+          normEnabled: true,   // per-lane peak normalization toggle
+          maxPeak: 0,          // decoded PCM max abs peak (0..1)
+          normGain: 1.0,       // computed normalization multiplier (<= 10)
           sample: null,        // SampleEntry | null
           error: null,         // string | null
           peaks: null,         // Float32Array | null
@@ -1531,21 +1574,25 @@
           }
         }
 
-        updateLanePitch(laneIndex, semitones) {
+        updateLaneRate(laneIndex, rate) {
           const set = this.activeVoices.get(laneIndex);
           if (!set || !this.ctx) return;
-          const rate = Math.pow(2, semitones / 12);
+          const safeRate = Math.max(0.05, Math.min(16, Number(rate) || 1));
           const now = this.ctx.currentTime;
           for (const voice of set) {
             // Re-anchor playhead estimate on rate change
             const elapsed = Math.max(0, now - voice.startCtxTime);
             const playedSec = elapsed * voice.rate;
-            voice.rate = rate;
-            voice.startCtxTime = now - playedSec / rate;
+            voice.rate = safeRate;
+            voice.startCtxTime = now - playedSec / safeRate;
             try {
-              voice.source.playbackRate.setValueAtTime(rate, now);
+              voice.source.playbackRate.setValueAtTime(safeRate, now);
             } catch (_) {}
           }
+        }
+
+        updateLanePitch(laneIndex, semitones) {
+          this.updateLaneRate(laneIndex, Math.pow(2, semitones / 12));
         }
 
         getOrCreateLaneGain(laneIndex) {
@@ -1553,16 +1600,17 @@
           let node = this.laneGains.get(laneIndex);
           if (!node) {
             node = ctx.createGain();
-            const initialVol = state.lanes[laneIndex]?.volume ?? 1.0;
-            node.gain.setValueAtTime(initialVol, ctx.currentTime);
+            const lane = state.lanes[laneIndex];
+            const initialGain = lane ? getEffectiveLaneGain(lane) : 1.0;
+            node.gain.setValueAtTime(initialGain, ctx.currentTime);
             node.connect(this.compressor);
             this.laneGains.set(laneIndex, node);
           }
           return node;
         }
 
-        updateLaneVolume(laneIndex, volume) {
-          const v = Math.max(0, Math.min(1, Number(volume)));
+        updateLaneVolume(laneIndex, gainValue) {
+          const v = Math.max(0, Math.min(10, Number(gainValue)));
           if (!this.ctx) return;
           const node = this.getOrCreateLaneGain(laneIndex);
           const now = this.ctx.currentTime;
@@ -1598,7 +1646,7 @@
 
           const source = ctx.createBufferSource();
           source.buffer = buffer;
-          const rate = Math.pow(2, lane.pitch / 12);
+          const rate = getEffectivePlaybackRate(laneIndex);
           source.playbackRate.value = rate;
           source.loop = lane.loop;
 
@@ -1683,6 +1731,8 @@
       const btnManageFolders = document.getElementById("btn-manage-folders");
       const btnHoverToggle = document.getElementById("btn-hover-toggle");
       const btnCrashToggle = document.getElementById("btn-crash-toggle");
+      const btnSyncToggle = document.getElementById("btn-sync-toggle");
+      const btnNormToggle = document.getElementById("btn-norm-toggle");
       const btnModeMono = document.getElementById("mode-mono");
       const btnModePoly = document.getElementById("mode-poly");
       const btnPlayAll = document.getElementById("btn-play-all");
@@ -1742,6 +1792,87 @@
 
       function formatVolume(val) {
         return `${Math.round(Number(val) * 100)}%`;
+      }
+
+      function formatSyncMult(mult) {
+        if (mult === 0.5) return "½×";
+        if (mult === 2) return "2×";
+        return "1×";
+      }
+
+      function computeBufferMaxPeak(audioBuffer) {
+        let maxPeak = 0;
+        const channels = audioBuffer.numberOfChannels;
+        for (let c = 0; c < channels; c++) {
+          const data = audioBuffer.getChannelData(c);
+          for (let s = 0; s < data.length; s++) {
+            const v = Math.abs(data[s]);
+            if (v > maxPeak) maxPeak = v;
+          }
+        }
+        return maxPeak;
+      }
+
+      function computeNormGain(maxPeak) {
+        return maxPeak > 0.0001 ? Math.min(0.98 / maxPeak, 10) : 1.0;
+      }
+
+      function getEffectiveLaneGain(lane) {
+        return lane.volume * (lane.normEnabled ? lane.normGain : 1.0);
+      }
+
+      function getSyncMasterIndex() {
+        if (state.syncMasterLane !== null) {
+          const m = state.lanes[state.syncMasterLane];
+          if (m && m.enabled && m.loop && m.duration > 0) {
+            return m.index;
+          }
+        }
+        // Default: first locked, enabled, looped lane with duration
+        for (const lane of state.lanes) {
+          if (lane.enabled && lane.locked && lane.loop && lane.duration > 0) {
+            return lane.index;
+          }
+        }
+        // Fallback: first enabled, looped lane with duration
+        for (const lane of state.lanes) {
+          if (lane.enabled && lane.loop && lane.duration > 0) {
+            return lane.index;
+          }
+        }
+        return null;
+      }
+
+      function isLaneSyncedFollower(laneIndex) {
+        if (!state.durationSync) return false;
+        const lane = state.lanes[laneIndex];
+        if (!lane || !lane.enabled || !lane.loop || lane.duration <= 0) return false;
+        const masterIdx = getSyncMasterIndex();
+        return masterIdx !== null && masterIdx !== laneIndex;
+      }
+
+      function getEffectivePlaybackRate(laneIndex) {
+        const lane = state.lanes[laneIndex];
+        if (!lane) return 1.0;
+        const manualRate = Math.pow(2, lane.pitch / 12);
+        if (!isLaneSyncedFollower(laneIndex)) return manualRate;
+        const masterIdx = getSyncMasterIndex();
+        const master = state.lanes[masterIdx];
+        const masterRate = Math.pow(2, master.pitch / 12);
+        const masterEffectiveDuration = master.duration / masterRate;
+        if (masterEffectiveDuration <= 0) return manualRate;
+        const rawRate = lane.duration / (masterEffectiveDuration * lane.syncMult);
+        return Math.max(0.05, Math.min(16, rawRate));
+      }
+
+      function applyAllSyncRates() {
+        for (let i = 0; i < LANE_COUNT; i++) {
+          audio.updateLaneRate(i, getEffectivePlaybackRate(i));
+          if (laneDOM[i]) {
+            updatePitchUI(i);
+            updateSyncUI(i);
+          }
+        }
       }
 
       function randomSample() {
@@ -1851,6 +1982,12 @@
                 <button type="button" class="ctrl-btn" data-action="loop" title="Loop lane playback">🔁 LOOP</button>
               </div>
 
+              <div class="lane-sync-grid">
+                <button type="button" class="ctrl-btn" data-action="master" title="Set this lane as the Duration Sync master reference loop">M</button>
+                <button type="button" class="ctrl-btn" data-action="mult" title="Cycle duration-match multiplier (½×, 1×, 2×)">1×</button>
+                <button type="button" class="ctrl-btn is-norm" data-action="norm" title="Toggle peak normalization (auto-gain toward -0.2 dBFS, max 10×)">NORM</button>
+              </div>
+
               <div class="slider-block">
                 <div class="slider-header">
                   <span class="pitch-label">Pitch</span>
@@ -1892,6 +2029,9 @@
             btnLock: row.querySelector('[data-action="lock"]'),
             btnMute: row.querySelector('[data-action="mute"]'),
             btnLoop: row.querySelector('[data-action="loop"]'),
+            btnMaster: row.querySelector('[data-action="master"]'),
+            btnMult: row.querySelector('[data-action="mult"]'),
+            btnNorm: row.querySelector('[data-action="norm"]'),
             btnCopy: row.querySelector('[data-action="copy"]'),
             btnSave: row.querySelector('[data-action="save"]'),
             dragHandle: row.querySelector(".drag-handle"),
@@ -1960,6 +2100,7 @@
           if (!lane.enabled) {
             audio.stopLane(i);
           }
+          applyAllSyncRates();
           renderLane(i);
           setStatus(`Lane 0${i + 1} ${lane.enabled ? "enabled" : "disabled"}.`);
         });
@@ -1993,8 +2134,46 @@
           const lane = state.lanes[i];
           lane.loop = !lane.loop;
           audio.updateLaneLoop(i, lane.loop);
+          applyAllSyncRates();
           renderLane(i);
           setStatus(`Lane 0${i + 1} loop ${lane.loop ? "ON" : "OFF"}.`);
+        });
+
+        // Master reference toggle (for Duration Sync)
+        refs.btnMaster.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          if (state.syncMasterLane === i) {
+            state.syncMasterLane = null;
+            setStatus(`Sync master reset to auto.`);
+          } else {
+            state.syncMasterLane = i;
+            if (!lane.loop) {
+              lane.loop = true;
+              audio.updateLaneLoop(i, true);
+            }
+            setStatus(`Lane 0${i + 1} set as Duration Sync master.`);
+          }
+          applyAllSyncRates();
+          renderAllLanes();
+        });
+
+        // Duration-match multiplier toggle (½× -> 1× -> 2×)
+        refs.btnMult.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          lane.syncMult = lane.syncMult === 0.5 ? 1 : lane.syncMult === 1 ? 2 : 0.5;
+          applyAllSyncRates();
+          updateSyncUI(i);
+          setStatus(`Lane 0${i + 1} duration multiplier: ${formatSyncMult(lane.syncMult)}.`);
+        });
+
+        // Per-lane Peak Normalization toggle
+        refs.btnNorm.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          lane.normEnabled = !lane.normEnabled;
+          audio.updateLaneVolume(i, getEffectiveLaneGain(lane));
+          renderLane(i);
+          const gainText = lane.normGain.toFixed(2);
+          setStatus(`Lane 0${i + 1} auto-norm ${lane.normEnabled ? `ON (${gainText}×)` : "OFF"}.`);
         });
 
         // Copy Path
@@ -2062,28 +2241,36 @@
           const lane = state.lanes[i];
           const val = parseInt(refs.pitchSlider.value, 10) || 0;
           lane.pitch = val;
-          audio.updateLanePitch(i, val);
-          updatePitchUI(i);
+          audio.updateLaneRate(i, getEffectivePlaybackRate(i));
+          if (state.durationSync && getSyncMasterIndex() === i) {
+            applyAllSyncRates();
+          } else {
+            updatePitchUI(i);
+          }
         });
 
         const resetPitch = () => {
           const lane = state.lanes[i];
           lane.pitch = 0;
           refs.pitchSlider.value = "0";
-          audio.updateLanePitch(i, 0);
-          updatePitchUI(i);
+          audio.updateLaneRate(i, getEffectivePlaybackRate(i));
+          if (state.durationSync && getSyncMasterIndex() === i) {
+            applyAllSyncRates();
+          } else {
+            updatePitchUI(i);
+          }
           setStatus(`Lane 0${i + 1} pitch reset to 0 st.`);
         };
 
         refs.pitchSlider.addEventListener("dblclick", resetPitch);
         refs.pitchBadge.addEventListener("click", resetPitch);
 
-        // Volume slider live update (0..100% -> 0.0..1.0 gain multiplier)
+        // Volume slider live update (0..100% -> 0.0..1.0 gain multiplier * optional normGain)
         refs.volSlider.addEventListener("input", () => {
           const lane = state.lanes[i];
           const pct = Math.max(0, Math.min(100, parseInt(refs.volSlider.value, 10) || 0));
           lane.volume = pct / 100;
-          audio.updateLaneVolume(i, lane.volume);
+          audio.updateLaneVolume(i, getEffectiveLaneGain(lane));
           updateVolumeUI(i);
         });
 
@@ -2091,7 +2278,7 @@
           const lane = state.lanes[i];
           lane.volume = 1.0;
           refs.volSlider.value = "100";
-          audio.updateLaneVolume(i, 1.0);
+          audio.updateLaneVolume(i, getEffectiveLaneGain(lane));
           updateVolumeUI(i);
           setStatus(`Lane 0${i + 1} volume reset to 100%.`);
         };
@@ -2106,9 +2293,46 @@
       function updatePitchUI(i) {
         const lane = state.lanes[i];
         const refs = laneDOM[i];
+        const synced = isLaneSyncedFollower(i);
         refs.pitchSlider.value = String(lane.pitch);
-        refs.pitchBadge.textContent = formatSemitones(lane.pitch);
-        refs.pitchBadge.classList.toggle("shifted", lane.pitch !== 0);
+        refs.pitchSlider.disabled = synced;
+        if (synced) {
+          const rate = getEffectivePlaybackRate(i);
+          const effSt = 12 * Math.log2(rate);
+          const stStr = effSt >= 0 ? `+${effSt.toFixed(1)}` : effSt.toFixed(1);
+          refs.pitchBadge.textContent = `${rate.toFixed(2)}×`;
+          refs.pitchBadge.title = `Duration-Match Sync active (${rate.toFixed(3)}× ≈ ${stStr} st). Turn off Duration Sync to use manual pitch.`;
+          refs.pitchBadge.classList.add("is-synced");
+          refs.pitchBadge.classList.remove("shifted");
+        } else {
+          refs.pitchBadge.textContent = formatSemitones(lane.pitch);
+          refs.pitchBadge.title = "Click or double-click slider to reset pitch to 0 semitones";
+          refs.pitchBadge.classList.remove("is-synced");
+          refs.pitchBadge.classList.toggle("shifted", lane.pitch !== 0);
+        }
+      }
+
+      function updateSyncUI(i) {
+        const lane = state.lanes[i];
+        const refs = laneDOM[i];
+        const masterIdx = getSyncMasterIndex();
+        const isMaster = state.durationSync && masterIdx === i;
+        const isExplicitMaster = state.syncMasterLane === i;
+        refs.btnMaster.classList.toggle("is-master", isMaster || isExplicitMaster);
+        refs.btnMaster.title = isExplicitMaster
+          ? "Explicit Duration Sync master (click to reset to auto)"
+          : isMaster
+            ? "Auto-selected Duration Sync master"
+            : "Set this lane as the Duration Sync master reference loop";
+        refs.btnMult.textContent = formatSyncMult(lane.syncMult);
+        refs.btnMult.classList.toggle("is-loop", lane.syncMult !== 1);
+        refs.btnNorm.classList.toggle("is-norm", lane.normEnabled);
+        if (lane.maxPeak > 0) {
+          const db = 20 * Math.log10(lane.normGain);
+          refs.btnNorm.title = `Peak: ${(lane.maxPeak * 100).toFixed(1)}% · Norm Gain: ${lane.normGain.toFixed(2)}× (+${db.toFixed(1)} dB). Click to toggle.`;
+        } else {
+          refs.btnNorm.title = "Toggle peak normalization (auto-gain toward -0.2 dBFS, max 10×)";
+        }
       }
 
       function updateVolumeUI(i) {
@@ -2172,6 +2396,7 @@
         refs.badges.innerHTML = badges.join("");
 
         updatePitchUI(i);
+        updateSyncUI(i);
         updateVolumeUI(i);
         drawLaneWaveform(i);
       }
@@ -2265,13 +2490,14 @@
         const peaks = lane.peaks;
         const n = peaks.length;
         const maxHalfW = width / 2 - 4;
+        const visualGain = lane.normEnabled ? lane.normGain : 1.0;
 
         ctx.strokeStyle = lineColor;
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         for (let y = 0; y < height; y++) {
           const pIdx = Math.min(n - 1, Math.floor((y / height) * n));
-          const amp = peaks[pIdx];
+          const amp = Math.min(1.0, peaks[pIdx] * visualGain);
           const halfW = Math.max(0.75, amp * maxHalfW);
           const py = y + 0.5;
           ctx.moveTo(midX - halfW, py);
@@ -2308,8 +2534,11 @@
         lane.duration = 0;
         lane.sampleRate = 0;
         lane.channels = 0;
+        lane.maxPeak = 0;
+        lane.normGain = 1.0;
 
         if (!sample) {
+          applyAllSyncRates();
           renderLane(laneIndex);
           return false;
         }
@@ -2323,10 +2552,14 @@
 
           audio.setCachedBuffer(laneIndex, sample.id, buffer);
           lane.peaks = extractPeaks(buffer, WAVEFORM_POINTS);
+          lane.maxPeak = computeBufferMaxPeak(buffer);
+          lane.normGain = computeNormGain(lane.maxPeak);
+          audio.updateLaneVolume(laneIndex, getEffectiveLaneGain(lane));
           lane.duration = buffer.duration;
           lane.sampleRate = buffer.sampleRate;
           lane.channels = buffer.numberOfChannels;
           lane.error = null;
+          applyAllSyncRates();
           renderLane(laneIndex);
           return true;
         } catch (err) {
@@ -2458,12 +2691,17 @@
           if (res.buffer) {
             audio.setCachedBuffer(res.laneIndex, res.sample.id, res.buffer);
             lane.peaks = extractPeaks(res.buffer, WAVEFORM_POINTS);
+            lane.maxPeak = computeBufferMaxPeak(res.buffer);
+            lane.normGain = computeNormGain(lane.maxPeak);
+            audio.updateLaneVolume(res.laneIndex, getEffectiveLaneGain(lane));
             lane.duration = res.buffer.duration;
             lane.sampleRate = res.buffer.sampleRate;
             lane.channels = res.buffer.numberOfChannels;
             lane.error = null;
           } else {
             lane.peaks = null;
+            lane.maxPeak = 0;
+            lane.normGain = 1.0;
             lane.duration = 0;
             lane.sampleRate = 0;
             lane.channels = 0;
@@ -2471,6 +2709,8 @@
           }
           renderLane(res.laneIndex);
         }
+
+        applyAllSyncRates();
 
         state.isSpinning = false;
         cabinetShell.classList.remove("is-spinning");
@@ -2781,6 +3021,39 @@
         btnCrashToggle.classList.toggle("is-on-amber", state.crashEnabled);
         btnCrashToggle.textContent = `Crash: ${state.crashEnabled ? "ON" : "OFF"}`;
         setStatus(`Slot Machine Crash ${state.crashEnabled ? "ON" : "OFF"}.`);
+      });
+
+      // Duration-Match Sync toggle
+      btnSyncToggle.addEventListener("click", () => {
+        state.durationSync = !state.durationSync;
+        btnSyncToggle.classList.toggle("is-on-cyan", state.durationSync);
+        btnSyncToggle.textContent = `Duration Sync: ${state.durationSync ? "ON" : "OFF"}`;
+        applyAllSyncRates();
+        renderAllLanes();
+        if (state.durationSync) {
+          const m = getSyncMasterIndex();
+          setStatus(
+            m !== null
+              ? `Duration Sync ON — master: Lane 0${m + 1} (${formatDuration(state.lanes[m].duration)}).`
+              : "Duration Sync ON — turn LOOP on for at least one loaded lane.",
+            "ok"
+          );
+        } else {
+          setStatus("Duration Sync OFF — using manual lane pitch sliders.");
+        }
+      });
+
+      // Global Auto-Norm toggle
+      btnNormToggle.addEventListener("click", () => {
+        state.autoNormDefault = !state.autoNormDefault;
+        for (const lane of state.lanes) {
+          lane.normEnabled = state.autoNormDefault;
+          audio.updateLaneVolume(lane.index, getEffectiveLaneGain(lane));
+        }
+        btnNormToggle.classList.toggle("is-on", state.autoNormDefault);
+        btnNormToggle.textContent = `Auto-Norm: ${state.autoNormDefault ? "ON" : "OFF"}`;
+        renderAllLanes();
+        setStatus(`Peak normalization ${state.autoNormDefault ? "ON" : "OFF"} for all lanes.`);
       });
 
       // Fire All
