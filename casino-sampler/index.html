@@ -390,7 +390,7 @@
       align-items: stretch;
     }
 
-    /* #reel-window — houses the 6 fixed sample lanes inside clean masks */
+    /* #reel-window — houses the 6 fixed sample lanes as vertical slot-machine reels */
     #reel-window {
       background-color: var(--reel-window-bg-color);
       background-image: var(--reel-window-bg-image);
@@ -399,24 +399,24 @@
       border: 2px solid var(--border-strong);
       border-radius: var(--radius-md);
       padding: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
       overflow: hidden;
+      align-items: stretch;
     }
 
-    /* Individual Lane Row */
+    /* Individual Vertical Reel Column */
     .lane-row {
       background: var(--lane-bg-color);
       border: 1px solid var(--border-strong);
-      border-left: 4px solid var(--accent-emerald);
+      border-top: 4px solid var(--accent-emerald);
       border-radius: var(--radius-sm);
-      padding: 7px 9px;
-      display: grid;
-      grid-template-columns: 58px minmax(190px, 1.35fr) minmax(180px, 1.4fr) auto;
-      gap: 10px;
-      align-items: center;
-      min-height: 76px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
       position: relative;
       overflow: hidden;
     }
@@ -432,11 +432,11 @@
     }
 
     .lane-row.is-locked {
-      border-left-color: var(--accent-gold);
+      border-top-color: var(--accent-gold);
     }
 
     .lane-row.is-muted {
-      border-left-color: var(--accent-crimson);
+      border-top-color: var(--accent-crimson);
     }
 
     .lane-row.is-scrambling .lane-filename,
@@ -447,7 +447,7 @@
     .lane-row.is-disabled {
       background: var(--lane-bg-disabled);
       border-color: var(--border-subtle);
-      border-left-color: var(--text-muted);
+      border-top-color: var(--text-muted);
       opacity: 0.45;
     }
 
@@ -455,11 +455,40 @@
       filter: grayscale(1);
     }
 
-    /* Power / Index Column */
-    .lane-power-col {
+    /* Reel Mask & Vertical Snap Animation */
+    .reel-mask {
+      overflow: hidden;
+      border-radius: var(--radius-sm);
       display: flex;
       flex-direction: column;
+    }
+
+    .reel-strip {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+      will-change: transform;
+    }
+
+    @keyframes reel-snap-y {
+      0%   { transform: translateY(-10%); }
+      25%  { transform: translateY(8%); }
+      50%  { transform: translateY(-6%); }
+      75%  { transform: translateY(6%); }
+      100% { transform: translateY(0%); }
+    }
+
+    .lane-row.is-scrambling .reel-strip {
+      animation: reel-snap-y 0.16s steps(4, end) infinite;
+    }
+
+    /* Power / Index Header */
+    .lane-power-col {
+      display: flex;
+      flex-direction: row;
       align-items: center;
+      justify-content: space-between;
       gap: 4px;
     }
 
@@ -472,8 +501,8 @@
     }
 
     .btn-power {
-      width: 46px;
-      height: 24px;
+      min-width: 38px;
+      height: 22px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border-strong);
       background: #0b0f17;
@@ -483,6 +512,7 @@
       font-weight: 800;
       letter-spacing: 0.06em;
       text-transform: uppercase;
+      padding: 0 5px;
     }
 
     .btn-power.is-on {
@@ -496,43 +526,46 @@
       filter: none;
     }
 
-    /* File Info Column */
+    /* File Info Block */
     .lane-info-col {
       min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
       cursor: pointer;
     }
 
     .lane-title-line {
       display: flex;
       align-items: center;
-      gap: 6px;
+      justify-content: space-between;
+      gap: 4px;
       min-width: 0;
     }
 
     .lane-filename {
       font-family: var(--font-mono);
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       color: var(--text-primary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-width: 0;
     }
 
     .lane-badges {
-      display: inline-flex;
-      gap: 4px;
-      flex-shrink: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+      min-height: 14px;
     }
 
     .badge {
       font-family: var(--font-mono);
-      font-size: 9px;
+      font-size: 8px;
       font-weight: 800;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.04em;
       padding: 1px 4px;
       border-radius: 3px;
       text-transform: uppercase;
@@ -575,17 +608,21 @@
     .lane-meta {
       display: flex;
       align-items: center;
-      gap: 8px;
+      justify-content: space-between;
+      gap: 4px;
       font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 9px;
       color: var(--text-muted);
+      min-width: 0;
     }
 
     .lane-meta span {
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* Waveform Column */
+    /* Waveform Column (vertical top-to-bottom reel strip) */
     .lane-wave-col {
       min-width: 0;
       display: flex;
@@ -595,7 +632,7 @@
 
     .wave-frame {
       position: relative;
-      height: 54px;
+      height: 156px;
       width: 100%;
       background: var(--wave-bg);
       border: 1px solid var(--border-strong);
@@ -610,35 +647,45 @@
       height: 100%;
     }
 
-    /* Controls Column */
+    /* Controls Column (stacked vertically inside each reel) */
     .lane-controls-col {
       display: flex;
       flex-direction: column;
-      gap: 5px;
-      align-items: flex-end;
+      gap: 6px;
+      margin-top: auto;
+      min-width: 0;
     }
 
-    .lane-btn-row {
-      display: flex;
-      align-items: center;
+    .lane-btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 4px;
-      flex-wrap: nowrap;
+    }
+
+    .lane-util-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 3px;
     }
 
     .ctrl-btn {
       background: #192131;
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-sm);
-      padding: 4px 7px;
+      padding: 4px 4px;
       font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 9px;
       font-weight: 700;
       color: var(--text-primary);
-      letter-spacing: 0.03em;
+      letter-spacing: 0.02em;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      justify-content: center;
+      gap: 2px;
+      min-width: 0;
     }
 
     .ctrl-btn:hover {
@@ -679,14 +726,17 @@
       background: #121826;
       border: 1px dashed var(--border-strong);
       border-radius: var(--radius-sm);
-      padding: 4px 6px;
+      padding: 4px 3px;
       font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 9px;
       font-weight: 700;
       color: var(--text-secondary);
       cursor: grab;
       user-select: none;
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .drag-handle:hover {
@@ -698,16 +748,23 @@
       cursor: grabbing;
     }
 
-    /* Pitch Row */
-    .pitch-row {
+    /* Stacked Slider Rows (Pitch & Volume) */
+    .slider-block {
       display: flex;
-      align-items: center;
-      gap: 6px;
+      flex-direction: column;
+      gap: 3px;
       width: 100%;
-      justify-content: flex-end;
     }
 
-    .pitch-label {
+    .slider-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .pitch-label,
+    .vol-label {
       font-family: var(--font-mono);
       font-size: 9px;
       color: var(--text-muted);
@@ -715,10 +772,11 @@
       text-transform: uppercase;
     }
 
-    .pitch-slider {
+    .pitch-slider,
+    .vol-slider {
       -webkit-appearance: none;
       appearance: none;
-      width: 112px;
+      width: 100%;
       height: 6px;
       background: #080b11;
       border: 1px solid var(--border-strong);
@@ -729,8 +787,8 @@
     .pitch-slider::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 12px;
-      height: 16px;
+      width: 11px;
+      height: 15px;
       background: var(--accent-gold);
       border: 1px solid #000;
       border-radius: 2px;
@@ -738,24 +796,45 @@
     }
 
     .pitch-slider::-moz-range-thumb {
-      width: 12px;
-      height: 16px;
+      width: 11px;
+      height: 15px;
       background: var(--accent-gold);
       border: 1px solid #000;
       border-radius: 2px;
       cursor: pointer;
     }
 
-    .pitch-badge {
+    .vol-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 15px;
+      background: var(--accent-emerald);
+      border: 1px solid #000;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+
+    .vol-slider::-moz-range-thumb {
+      width: 11px;
+      height: 15px;
+      background: var(--accent-emerald);
+      border: 1px solid #000;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+
+    .pitch-badge,
+    .vol-badge {
       font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 9px;
       font-weight: 800;
-      min-width: 48px;
+      min-width: 40px;
       text-align: center;
       background: #090c12;
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-sm);
-      padding: 2px 4px;
+      padding: 1px 4px;
       color: var(--text-secondary);
       cursor: pointer;
     }
@@ -763,6 +842,11 @@
     .pitch-badge.shifted {
       border-color: var(--accent-gold);
       color: var(--accent-gold);
+    }
+
+    .vol-badge.adjusted {
+      border-color: var(--accent-emerald);
+      color: var(--accent-emerald);
     }
 
     /* =========================================================================
@@ -1081,28 +1165,18 @@
     /* =========================================================================
        RESPONSIVE BREAKPOINTS
        ========================================================================= */
-    @media (max-width: 1040px) {
-      .lane-row {
-        grid-template-columns: 52px minmax(150px, 1fr) minmax(140px, 1fr);
-        grid-template-rows: auto auto;
-      }
-      .lane-controls-col {
-        grid-column: 1 / -1;
-        flex-direction: row;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        border-top: 1px solid var(--border-subtle);
-        padding-top: 6px;
-      }
-      .pitch-row {
-        width: auto;
+    @media (max-width: 1120px) {
+      #reel-window {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
       }
     }
 
     @media (max-width: 780px) {
       .deck-layout {
         grid-template-columns: 1fr;
+      }
+      #reel-window {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
       #lever-control {
         flex-direction: row;
@@ -1115,11 +1189,11 @@
         min-height: 58px;
         flex-direction: row;
       }
-      .lane-row {
-        grid-template-columns: 48px 1fr;
-      }
-      .lane-wave-col {
-        grid-column: 1 / -1;
+    }
+
+    @media (max-width: 480px) {
+      #reel-window {
+        grid-template-columns: 1fr;
       }
     }
   </style>
@@ -1239,7 +1313,7 @@
     <!-- Footer status bar -->
     <footer class="status-bar">
       <div class="status-msg" id="status-msg">Add one or more local sample folders to begin spinning.</div>
-      <div class="status-shortcuts">SPACE: Spin · ESC: Stop All · Double-click Pitch: Reset 0 st</div>
+      <div class="status-shortcuts">SPACE: Spin · ESC: Stop All · Dbl-click Pitch/Vol: Reset</div>
     </footer>
   </div>
 
@@ -1314,6 +1388,7 @@
           muted: false,
           loop: false,
           pitch: 0,            // -12 .. +12 semitones
+          volume: 1.0,         // 0.0 .. 1.0 gain multiplier
           sample: null,        // SampleEntry | null
           error: null,         // string | null
           peaks: null,         // Float32Array | null
@@ -1335,6 +1410,7 @@
           this.compressor = null;
           this.bufferCache = new Map(); // laneIndex -> { sampleId, buffer }
           this.activeVoices = new Map(); // laneIndex -> Set<Voice>
+          this.laneGains = new Map(); // laneIndex -> GainNode
           this.rafId = null;
           this.onStateChange = null;
         }
@@ -1472,6 +1548,28 @@
           }
         }
 
+        getOrCreateLaneGain(laneIndex) {
+          const ctx = this.ensureContext();
+          let node = this.laneGains.get(laneIndex);
+          if (!node) {
+            node = ctx.createGain();
+            const initialVol = state.lanes[laneIndex]?.volume ?? 1.0;
+            node.gain.setValueAtTime(initialVol, ctx.currentTime);
+            node.connect(this.compressor);
+            this.laneGains.set(laneIndex, node);
+          }
+          return node;
+        }
+
+        updateLaneVolume(laneIndex, volume) {
+          const v = Math.max(0, Math.min(1, Number(volume)));
+          if (!this.ctx) return;
+          const node = this.getOrCreateLaneGain(laneIndex);
+          const now = this.ctx.currentTime;
+          node.gain.cancelScheduledValues(now);
+          node.gain.setValueAtTime(v, now);
+        }
+
         updateLaneLoop(laneIndex, shouldLoop) {
           const set = this.activeVoices.get(laneIndex);
           if (!set) return;
@@ -1510,7 +1608,7 @@
           gain.gain.linearRampToValueAtTime(1.0, now + 0.003);
 
           source.connect(gain);
-          gain.connect(this.compressor);
+          gain.connect(this.getOrCreateLaneGain(laneIndex));
 
           const voice = {
             source,
@@ -1642,6 +1740,10 @@
         return `${n} st`;
       }
 
+      function formatVolume(val) {
+        return `${Math.round(Number(val) * 100)}%`;
+      }
+
       function randomSample() {
         if (state.library.length === 0) return null;
         const idx = Math.floor(Math.random() * state.library.length);
@@ -1719,38 +1821,56 @@
               <button type="button" class="btn-power is-on" data-action="power" title="Enable or disable this lane (disabled lanes are grayed out and skipped during spins and playback)">ON</button>
             </div>
 
-            <div class="lane-info-col lane-interactive" data-action="audition" title="Click or hover (when enabled) to audition sample">
-              <div class="lane-title-line">
-                <span class="lane-filename">— Empty Slot —</span>
-                <span class="lane-badges"></span>
-              </div>
-              <div class="lane-path">Add a sample folder and pull the lever</div>
-              <div class="lane-meta">
-                <span class="meta-dur">--:--</span>
-                <span class="meta-fmt">—</span>
-              </div>
-            </div>
+            <div class="reel-mask lane-interactive">
+              <div class="reel-strip">
+                <div class="lane-info-col" data-action="audition" title="Click or hover (when enabled) to audition sample">
+                  <div class="lane-title-line">
+                    <span class="lane-filename">— Empty Slot —</span>
+                  </div>
+                  <div class="lane-path">Add a sample folder</div>
+                  <div class="lane-meta">
+                    <span class="meta-dur">--:--</span>
+                    <span class="meta-fmt">—</span>
+                  </div>
+                  <div class="lane-badges"></div>
+                </div>
 
-            <div class="lane-wave-col lane-interactive">
-              <div class="wave-frame" data-action="audition" title="Click to audition sample">
-                <canvas></canvas>
+                <div class="lane-wave-col">
+                  <div class="wave-frame" data-action="audition" title="Click to audition sample">
+                    <canvas></canvas>
+                  </div>
+                </div>
               </div>
             </div>
 
             <div class="lane-controls-col lane-interactive">
-              <div class="lane-btn-row">
-                <button type="button" class="ctrl-btn" data-action="reroll" title="Reroll only this lane">🎲 REROLL</button>
+              <div class="lane-btn-grid">
+                <button type="button" class="ctrl-btn" data-action="reroll" title="Reroll only this lane">🎲 ROLL</button>
                 <button type="button" class="ctrl-btn" data-action="lock" title="Lock lane to keep this sample during spins">🔒 LOCK</button>
                 <button type="button" class="ctrl-btn" data-action="mute" title="Mute lane audio">🔇 MUTE</button>
                 <button type="button" class="ctrl-btn" data-action="loop" title="Loop lane playback">🔁 LOOP</button>
-                <button type="button" class="ctrl-btn" data-action="copy" title="Copy relative folder path + filename to clipboard">📋 COPY PATH</button>
+              </div>
+
+              <div class="slider-block">
+                <div class="slider-header">
+                  <span class="pitch-label">Pitch</span>
+                  <button type="button" class="pitch-badge" data-action="pitch-reset" title="Click or double-click slider to reset pitch to 0 semitones">0 st</button>
+                </div>
+                <input type="range" class="pitch-slider" min="-12" max="12" step="1" value="0" aria-label="Lane ${i + 1} pitch in semitones" title="Adjust pitch/playback speed (-12 to +12 semitones). Double-click to reset to 0." />
+              </div>
+
+              <div class="slider-block">
+                <div class="slider-header">
+                  <span class="vol-label">Volume</span>
+                  <button type="button" class="vol-badge" data-action="vol-reset" title="Click or double-click slider to reset volume to 100%">100%</button>
+                </div>
+                <input type="range" class="vol-slider" min="0" max="100" step="1" value="100" aria-label="Lane ${i + 1} volume percentage" title="Adjust lane gain (0% to 100%). Double-click to reset to 100%." />
+              </div>
+
+              <div class="lane-util-grid">
+                <button type="button" class="ctrl-btn" data-action="copy" title="Copy relative folder path + filename to clipboard">📋 COPY</button>
                 <button type="button" class="ctrl-btn" data-action="save" title="Download sample file for dragging out of Brave's Downloads bar into FL Studio">💾 SAVE</button>
                 <span class="drag-handle" draggable="true" title="Browser security blocks direct OS drag-and-drop into desktop DAWs like FL Studio. Dragging emits the relative path as text — use 💾 SAVE and drag from Downloads for reliable DAW import.">DRAG ↗</span>
-              </div>
-              <div class="pitch-row">
-                <span class="pitch-label">Pitch</span>
-                <input type="range" class="pitch-slider" min="-12" max="12" step="1" value="0" aria-label="Lane ${i + 1} pitch in semitones" title="Adjust pitch/playback speed (-12 to +12 semitones). Double-click to reset to 0." />
-                <button type="button" class="pitch-badge" data-action="pitch-reset" title="Click or double-click slider to reset pitch to 0 semitones">0 st</button>
               </div>
             </div>
           `;
@@ -1777,6 +1897,8 @@
             dragHandle: row.querySelector(".drag-handle"),
             pitchSlider: row.querySelector(".pitch-slider"),
             pitchBadge: row.querySelector(".pitch-badge"),
+            volSlider: row.querySelector(".vol-slider"),
+            volBadge: row.querySelector(".vol-badge"),
           };
 
           bindLaneEvents(i, refs);
@@ -1955,6 +2077,27 @@
 
         refs.pitchSlider.addEventListener("dblclick", resetPitch);
         refs.pitchBadge.addEventListener("click", resetPitch);
+
+        // Volume slider live update (0..100% -> 0.0..1.0 gain multiplier)
+        refs.volSlider.addEventListener("input", () => {
+          const lane = state.lanes[i];
+          const pct = Math.max(0, Math.min(100, parseInt(refs.volSlider.value, 10) || 0));
+          lane.volume = pct / 100;
+          audio.updateLaneVolume(i, lane.volume);
+          updateVolumeUI(i);
+        });
+
+        const resetVolume = () => {
+          const lane = state.lanes[i];
+          lane.volume = 1.0;
+          refs.volSlider.value = "100";
+          audio.updateLaneVolume(i, 1.0);
+          updateVolumeUI(i);
+          setStatus(`Lane 0${i + 1} volume reset to 100%.`);
+        };
+
+        refs.volSlider.addEventListener("dblclick", resetVolume);
+        refs.volBadge.addEventListener("click", resetVolume);
       }
 
       /* =======================================================================
@@ -1966,6 +2109,15 @@
         refs.pitchSlider.value = String(lane.pitch);
         refs.pitchBadge.textContent = formatSemitones(lane.pitch);
         refs.pitchBadge.classList.toggle("shifted", lane.pitch !== 0);
+      }
+
+      function updateVolumeUI(i) {
+        const lane = state.lanes[i];
+        const refs = laneDOM[i];
+        const pct = Math.round(lane.volume * 100);
+        refs.volSlider.value = String(pct);
+        refs.volBadge.textContent = formatVolume(lane.volume);
+        refs.volBadge.classList.toggle("adjusted", pct !== 100);
       }
 
       function renderLane(i) {
@@ -1994,16 +2146,18 @@
           if (lane.sample) {
             refs.filename.textContent = lane.sample.name;
             refs.path.textContent = lane.sample.dirPath || lane.sample.folderName;
+            refs.infoCol.title = lane.sample.relPath;
             refs.metaDur.textContent = formatDuration(lane.duration);
             const ext = lane.sample.name.split(".").pop().toUpperCase();
             refs.metaFmt.textContent = lane.sampleRate
-              ? `${ext} · ${(lane.sampleRate / 1000).toFixed(1)}kHz · ${lane.channels}ch`
+              ? `${ext} · ${(lane.sampleRate / 1000).toFixed(1)}k · ${lane.channels}ch`
               : ext;
           } else {
             refs.filename.textContent = "— Empty Slot —";
             refs.path.textContent = hasLibrary
-              ? "Press SPIN or 🎲 REROLL to load a sample"
-              : "Add a sample folder to begin";
+              ? "Press SPIN or ROLL"
+              : "Add a sample folder";
+            refs.infoCol.title = "Click or hover (when enabled) to audition sample";
             refs.metaDur.textContent = "--:--";
             refs.metaFmt.textContent = "—";
           }
@@ -2018,6 +2172,7 @@
         refs.badges.innerHTML = badges.join("");
 
         updatePitchUI(i);
+        updateVolumeUI(i);
         drawLaneWaveform(i);
       }
 
@@ -2059,28 +2214,29 @@
         ctx.fillStyle = bgColor;
         ctx.fillRect(0, 0, width, height);
 
-        // Center baseline & subtle vertical ticks
+        // Center vertical baseline & subtle horizontal quarter ticks (top-to-bottom reel strip)
+        const midX = Math.round(width / 2) + 0.5;
         const midY = Math.round(height / 2) + 0.5;
         ctx.strokeStyle = gridColor;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(0, midY);
-        ctx.lineTo(width, midY);
+        ctx.moveTo(midX, 0);
+        ctx.lineTo(midX, height);
         for (let q = 1; q < 4; q++) {
-          const x = Math.round((width * q) / 4) + 0.5;
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, height);
+          const y = Math.round((height * q) / 4) + 0.5;
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
         }
         ctx.stroke();
 
-        // Scrambling bars
+        // Scrambling bars (horizontal bars running down the vertical reel)
         if (lane.isScrambling) {
           ctx.fillStyle = "#f5b82e";
-          const bars = 28;
-          const step = width / bars;
+          const bars = 24;
+          const step = height / bars;
           for (let b = 0; b < bars; b++) {
-            const h = (0.15 + Math.random() * 0.72) * (height - 8);
-            ctx.fillRect(Math.floor(b * step) + 1, Math.floor(midY - h / 2), Math.max(1, Math.floor(step - 2)), Math.max(2, Math.floor(h)));
+            const w = (0.15 + Math.random() * 0.72) * (width - 8);
+            ctx.fillRect(Math.floor(midX - w / 2), Math.floor(b * step) + 1, Math.max(2, Math.floor(w)), Math.max(1, Math.floor(step - 2)));
           }
           return;
         }
@@ -2091,7 +2247,7 @@
           ctx.font = "bold 10px ui-monospace, monospace";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText("DECODE ERROR", width / 2, midY);
+          ctx.fillText("DECODE ERROR", midX, midY);
           return;
         }
 
@@ -2101,37 +2257,37 @@
           ctx.font = "10px ui-monospace, monospace";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(lane.sample ? "LOADING…" : "NO SAMPLE", width / 2, midY);
+          ctx.fillText(lane.sample ? "LOADING…" : "NO SAMPLE", midX, midY);
           return;
         }
 
-        // Crisp vertical-peak line waveform
+        // Crisp horizontal-peak waveform running top-to-bottom down the reel strip
         const peaks = lane.peaks;
         const n = peaks.length;
-        const maxHalfH = height / 2 - 4;
+        const maxHalfW = width / 2 - 4;
 
         ctx.strokeStyle = lineColor;
         ctx.lineWidth = 1.25;
         ctx.beginPath();
-        for (let x = 0; x < width; x++) {
-          const pIdx = Math.min(n - 1, Math.floor((x / width) * n));
+        for (let y = 0; y < height; y++) {
+          const pIdx = Math.min(n - 1, Math.floor((y / height) * n));
           const amp = peaks[pIdx];
-          const halfH = Math.max(0.75, amp * maxHalfH);
-          const px = x + 0.5;
-          ctx.moveTo(px, midY - halfH);
-          ctx.lineTo(px, midY + halfH);
+          const halfW = Math.max(0.75, amp * maxHalfW);
+          const py = y + 0.5;
+          ctx.moveTo(midX - halfW, py);
+          ctx.lineTo(midX + halfW, py);
         }
         ctx.stroke();
 
-        // Playhead line
+        // Playhead line moving top-to-bottom
         const progress = audio.getLanePlayhead(i);
         if (progress !== null) {
-          const px = Math.round(progress * width) + 0.5;
+          const py = Math.round(progress * height) + 0.5;
           ctx.strokeStyle = playheadColor;
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(px, 0);
-          ctx.lineTo(px, height);
+          ctx.moveTo(0, py);
+          ctx.lineTo(width, py);
           ctx.stroke();
         }
       }
