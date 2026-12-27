@@ -1,0 +1,2701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CASINO SAMPLER</title>
+  <style>
+    /* =========================================================================
+       SKIN-READY CUSTOM PROPERTIES
+       Swap these variables (images, textures, colors, fonts) to reskin the
+       entire cabinet without touching any JavaScript.
+       ========================================================================= */
+    :root {
+      /* Skin layer backgrounds (set to url("...") for custom raster/video art) */
+      --cabinet-bg-image: none;
+      --cabinet-bg-color: #0b0e14;
+      --marquee-bg-image: none;
+      --marquee-bg-color: #111621;
+      --reel-window-bg-image: none;
+      --reel-window-bg-color: #070a0f;
+      --lane-bg-color: #121722;
+      --lane-bg-active: #161d2c;
+      --lane-bg-disabled: #0c0f15;
+
+      /* Palette: dark slate + high-visibility casino/neon accents */
+      --border-strong: #2d3748;
+      --border-subtle: #1e2636;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #526077;
+
+      --accent-gold: #f5b82e;
+      --accent-gold-dim: #5c430d;
+      --accent-emerald: #29f08a;
+      --accent-emerald-dim: #0d4a2b;
+      --accent-crimson: #ff3366;
+      --accent-crimson-dim: #591124;
+      --accent-cyan: #2de2ff;
+      --accent-cyan-dim: #0d4752;
+      --accent-amber: #ff8c1a;
+
+      /* Waveform */
+      --wave-bg: #080b11;
+      --wave-grid: #151c29;
+      --wave-line: #29f08a;
+      --wave-line-muted: #475569;
+      --wave-line-locked: #f5b82e;
+      --wave-playhead: #ff3366;
+
+      /* Typography */
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+      /* Dimensions */
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --cabinet-max-width: 1280px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: #06080c;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.35;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 1px;
+    }
+
+    /* =========================================================================
+       #cabinet-shell — Outer frame skin layer
+       ========================================================================= */
+    #cabinet-shell {
+      max-width: var(--cabinet-max-width);
+      margin: 12px auto;
+      padding: 12px;
+      background-color: var(--cabinet-bg-color);
+      background-image: var(--cabinet-bg-image);
+      background-size: cover;
+      background-position: center;
+      border: 2px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 0 0 1px #000, 0 16px 40px rgba(0, 0, 0, 0.7);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+
+    /* =========================================================================
+       #marquee — Top banner / title / stepped indicator lights
+       ========================================================================= */
+    #marquee {
+      background-color: var(--marquee-bg-color);
+      background-image: var(--marquee-bg-image);
+      background-size: cover;
+      background-position: center;
+      border: 2px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .marquee-bulbs {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      padding: 0 2px;
+    }
+
+    .bulb {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #232b3b;
+      border: 1px solid #000;
+      flex-shrink: 0;
+    }
+
+    .bulb.lit-gold { background: var(--accent-gold); }
+    .bulb.lit-crimson { background: var(--accent-crimson); }
+    .bulb.lit-cyan { background: var(--accent-cyan); }
+
+    @keyframes bulb-chase-odd {
+      0%, 49.9% { background: var(--accent-gold); }
+      50%, 100% { background: #262f42; }
+    }
+
+    @keyframes bulb-chase-even {
+      0%, 49.9% { background: #262f42; }
+      50%, 100% { background: var(--accent-crimson); }
+    }
+
+    @keyframes bulb-spin-odd {
+      0%, 33.2% { background: var(--accent-emerald); }
+      33.3%, 66.5% { background: var(--accent-gold); }
+      66.6%, 100% { background: var(--accent-crimson); }
+    }
+
+    @keyframes bulb-spin-even {
+      0%, 33.2% { background: var(--accent-crimson); }
+      33.3%, 66.5% { background: var(--accent-emerald); }
+      66.6%, 100% { background: var(--accent-gold); }
+    }
+
+    #marquee .bulb:nth-child(odd) {
+      animation: bulb-chase-odd 1.4s steps(1, end) infinite;
+    }
+    #marquee .bulb:nth-child(even) {
+      animation: bulb-chase-even 1.4s steps(1, end) infinite;
+    }
+
+    #cabinet-shell.is-spinning #marquee .bulb:nth-child(odd) {
+      animation: bulb-spin-odd 0.18s steps(1, end) infinite;
+    }
+    #cabinet-shell.is-spinning #marquee .bulb:nth-child(even) {
+      animation: bulb-spin-even 0.18s steps(1, end) infinite;
+    }
+
+    .marquee-main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand-block {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent-gold);
+      line-height: 1;
+    }
+
+    .brand-sub {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      border: 1px solid var(--border-strong);
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
+      background: #0a0e16;
+    }
+
+    .top-stats {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .stat-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: #090c12;
+      border: 1px solid var(--border-strong);
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .stat-pill strong {
+      color: var(--accent-emerald);
+      font-weight: 700;
+    }
+
+    .audio-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      display: inline-block;
+    }
+
+    .audio-dot.ready {
+      background: var(--accent-emerald);
+    }
+
+    .btn-primary-util {
+      background: var(--accent-gold);
+      color: #090c12;
+      border: 2px solid #000;
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+      font-weight: 800;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-primary-util:hover {
+      background: #ffd059;
+    }
+
+    .btn-util {
+      background: #1a2232;
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 5px 10px;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .btn-util:hover {
+      background: #243047;
+      border-color: #475569;
+    }
+
+    .btn-util.is-on {
+      background: var(--accent-emerald-dim);
+      border-color: var(--accent-emerald);
+      color: var(--accent-emerald);
+    }
+
+    .btn-util.is-on-amber {
+      background: var(--accent-gold-dim);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+
+    .btn-util.is-on-cyan {
+      background: var(--accent-cyan-dim);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .btn-util.is-danger:hover {
+      background: var(--accent-crimson-dim);
+      border-color: var(--accent-crimson);
+      color: var(--accent-crimson);
+    }
+
+    /* =========================================================================
+       GLOBAL CONTROLS BAR
+       ========================================================================= */
+    .control-bar {
+      background: #0f141e;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .group-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-right: 2px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+
+    .segmented button {
+      background: #141a26;
+      border: none;
+      border-right: 1px solid var(--border-strong);
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+    }
+
+    .segmented button:last-child {
+      border-right: none;
+    }
+
+    .segmented button.active {
+      background: var(--accent-cyan);
+      color: #06090f;
+    }
+
+    /* =========================================================================
+       MAIN DECK: #reel-window (6 lanes) + #lever-control
+       ========================================================================= */
+    .deck-layout {
+      display: grid;
+      grid-template-columns: 1fr 144px;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    /* #reel-window — houses the 6 fixed sample lanes inside clean masks */
+    #reel-window {
+      background-color: var(--reel-window-bg-color);
+      background-image: var(--reel-window-bg-image);
+      background-size: cover;
+      background-position: center;
+      border: 2px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      overflow: hidden;
+    }
+
+    /* Individual Lane Row */
+    .lane-row {
+      background: var(--lane-bg-color);
+      border: 1px solid var(--border-strong);
+      border-left: 4px solid var(--accent-emerald);
+      border-radius: var(--radius-sm);
+      padding: 7px 9px;
+      display: grid;
+      grid-template-columns: 58px minmax(190px, 1.35fr) minmax(180px, 1.4fr) auto;
+      gap: 10px;
+      align-items: center;
+      min-height: 76px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .lane-row:hover {
+      background: var(--lane-bg-active);
+      border-color: #4b5a73;
+    }
+
+    .lane-row.is-playing {
+      border-color: var(--accent-emerald);
+      box-shadow: inset 0 0 0 1px rgba(41, 240, 138, 0.35);
+    }
+
+    .lane-row.is-locked {
+      border-left-color: var(--accent-gold);
+    }
+
+    .lane-row.is-muted {
+      border-left-color: var(--accent-crimson);
+    }
+
+    .lane-row.is-scrambling .lane-filename,
+    .lane-row.is-scrambling .lane-path {
+      color: var(--accent-gold);
+    }
+
+    .lane-row.is-disabled {
+      background: var(--lane-bg-disabled);
+      border-color: var(--border-subtle);
+      border-left-color: var(--text-muted);
+      opacity: 0.45;
+    }
+
+    .lane-row.is-disabled .lane-interactive {
+      filter: grayscale(1);
+    }
+
+    /* Power / Index Column */
+    .lane-power-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .lane-index {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+    }
+
+    .btn-power {
+      width: 46px;
+      height: 24px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: #0b0f17;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .btn-power.is-on {
+      background: var(--accent-emerald-dim);
+      border-color: var(--accent-emerald);
+      color: var(--accent-emerald);
+    }
+
+    .lane-row.is-disabled .btn-power {
+      opacity: 1;
+      filter: none;
+    }
+
+    /* File Info Column */
+    .lane-info-col {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      cursor: pointer;
+    }
+
+    .lane-title-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .lane-filename {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lane-badges {
+      display: inline-flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      padding: 1px 4px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      border: 1px solid transparent;
+    }
+
+    .badge-lock {
+      background: var(--accent-gold-dim);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+
+    .badge-mute {
+      background: var(--accent-crimson-dim);
+      border-color: var(--accent-crimson);
+      color: var(--accent-crimson);
+    }
+
+    .badge-loop {
+      background: var(--accent-cyan-dim);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .badge-err {
+      background: #450a0a;
+      border-color: #ef4444;
+      color: #fca5a5;
+    }
+
+    .lane-path {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lane-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .lane-meta span {
+      white-space: nowrap;
+    }
+
+    /* Waveform Column */
+    .lane-wave-col {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .wave-frame {
+      position: relative;
+      height: 54px;
+      width: 100%;
+      background: var(--wave-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .wave-frame canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Controls Column */
+    .lane-controls-col {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      align-items: flex-end;
+    }
+
+    .lane-btn-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+    }
+
+    .ctrl-btn {
+      background: #192131;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 4px 7px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .ctrl-btn:hover {
+      background: #243047;
+      border-color: #4b5a73;
+    }
+
+    .ctrl-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .ctrl-btn.is-locked {
+      background: var(--accent-gold-dim);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+
+    .ctrl-btn.is-muted {
+      background: var(--accent-crimson-dim);
+      border-color: var(--accent-crimson);
+      color: var(--accent-crimson);
+    }
+
+    .ctrl-btn.is-loop {
+      background: var(--accent-cyan-dim);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .ctrl-btn.is-copied {
+      background: var(--accent-emerald-dim);
+      border-color: var(--accent-emerald);
+      color: var(--accent-emerald);
+    }
+
+    .drag-handle {
+      background: #121826;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 4px 6px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      cursor: grab;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .drag-handle:hover {
+      border-color: var(--accent-amber);
+      color: var(--accent-amber);
+    }
+
+    .drag-handle:active {
+      cursor: grabbing;
+    }
+
+    /* Pitch Row */
+    .pitch-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      justify-content: flex-end;
+    }
+
+    .pitch-label {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .pitch-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 112px;
+      height: 6px;
+      background: #080b11;
+      border: 1px solid var(--border-strong);
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    .pitch-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 16px;
+      background: var(--accent-gold);
+      border: 1px solid #000;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+
+    .pitch-slider::-moz-range-thumb {
+      width: 12px;
+      height: 16px;
+      background: var(--accent-gold);
+      border: 1px solid #000;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+
+    .pitch-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 800;
+      min-width: 48px;
+      text-align: center;
+      background: #090c12;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 2px 4px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .pitch-badge.shifted {
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+
+    /* =========================================================================
+       #lever-control — Master SPIN / PULL LEVER side panel
+       ========================================================================= */
+    #lever-control {
+      background: #0f141e;
+      border: 2px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .lever-header {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .lever-track {
+      width: 18px;
+      height: 88px;
+      background: #06090e;
+      border: 2px solid var(--border-strong);
+      border-radius: 10px;
+      position: relative;
+      display: flex;
+      justify-content: center;
+    }
+
+    .lever-stem {
+      width: 6px;
+      height: 52%;
+      background: #64748b;
+      position: absolute;
+      bottom: 8px;
+      border-radius: 3px;
+    }
+
+    .lever-knob {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--accent-crimson);
+      border: 3px solid #000;
+      position: absolute;
+      top: -12px;
+      left: 50%;
+      transform: translateX(-50%);
+      box-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.35);
+    }
+
+    @keyframes lever-pull-anim {
+      0% { transform: translate(-50%, 0); }
+      25% { transform: translate(-50%, 54px); }
+      65% { transform: translate(-50%, 54px); }
+      100% { transform: translate(-50%, 0); }
+    }
+
+    @keyframes stem-pull-anim {
+      0% { height: 52%; }
+      25% { height: 14%; }
+      65% { height: 14%; }
+      100% { height: 52%; }
+    }
+
+    #lever-control.is-pulling .lever-knob {
+      animation: lever-pull-anim 0.55s steps(6, end);
+    }
+
+    #lever-control.is-pulling .lever-stem {
+      animation: stem-pull-anim 0.55s steps(6, end);
+    }
+
+    .btn-spin {
+      width: 100%;
+      flex: 1;
+      min-height: 140px;
+      background: var(--accent-crimson);
+      color: #ffffff;
+      border: 3px solid #000;
+      border-radius: var(--radius-md);
+      box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.35), 0 0 0 2px var(--accent-gold);
+      font-weight: 900;
+      font-size: 16px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 6px;
+      text-align: center;
+    }
+
+    .btn-spin:hover:not(:disabled) {
+      background: #ff4d79;
+    }
+
+    .btn-spin:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 0 0 2px var(--accent-gold);
+    }
+
+    .btn-spin:disabled {
+      background: #334155;
+      color: #94a3b8;
+      box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.35);
+      cursor: not-allowed;
+    }
+
+    .btn-spin .spin-sub {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      opacity: 0.9;
+    }
+
+    .lever-footer {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-muted);
+      text-align: center;
+      line-height: 1.4;
+    }
+
+    /* =========================================================================
+       STATUS BAR & TOAST
+       ========================================================================= */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 10px;
+      background: #0a0d14;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .status-msg {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-msg.is-accent {
+      color: var(--accent-gold);
+    }
+
+    .status-msg.is-ok {
+      color: var(--accent-emerald);
+    }
+
+    .status-msg.is-warn {
+      color: var(--accent-amber);
+    }
+
+    .status-shortcuts {
+      color: var(--text-muted);
+      white-space: nowrap;
+      font-size: 10px;
+    }
+
+    /* =========================================================================
+       FOLDER MANAGER MODAL
+       ========================================================================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 5, 9, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+
+    .modal-backdrop.is-open {
+      display: flex;
+    }
+
+    .modal-panel {
+      width: 100%;
+      max-width: 620px;
+      background: #101520;
+      border: 2px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+      display: flex;
+      flex-direction: column;
+      max-height: 85vh;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-strong);
+      background: #141b29;
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-gold);
+    }
+
+    .modal-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .modal-note {
+      font-size: 11px;
+      color: var(--text-secondary);
+      background: #0a0e16;
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--accent-cyan);
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+    }
+
+    .folder-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-height: 80px;
+    }
+
+    .folder-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #0b0f17;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+    }
+
+    .folder-item-info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .folder-item-name {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .folder-item-meta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+
+    .folder-empty {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 20px;
+      text-align: center;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-top: 1px solid var(--border-strong);
+      background: #0c1018;
+    }
+
+    /* Hidden fallback file input */
+    #fallback-dir-input {
+      display: none;
+    }
+
+    /* =========================================================================
+       RESPONSIVE BREAKPOINTS
+       ========================================================================= */
+    @media (max-width: 1040px) {
+      .lane-row {
+        grid-template-columns: 52px minmax(150px, 1fr) minmax(140px, 1fr);
+        grid-template-rows: auto auto;
+      }
+      .lane-controls-col {
+        grid-column: 1 / -1;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        border-top: 1px solid var(--border-subtle);
+        padding-top: 6px;
+      }
+      .pitch-row {
+        width: auto;
+      }
+    }
+
+    @media (max-width: 780px) {
+      .deck-layout {
+        grid-template-columns: 1fr;
+      }
+      #lever-control {
+        flex-direction: row;
+        padding: 8px;
+      }
+      .lever-track, .lever-header, .lever-footer {
+        display: none;
+      }
+      .btn-spin {
+        min-height: 58px;
+        flex-direction: row;
+      }
+      .lane-row {
+        grid-template-columns: 48px 1fr;
+      }
+      .lane-wave-col {
+        grid-column: 1 / -1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- =========================================================================
+       #cabinet-shell — Outer skin-ready frame
+       ========================================================================= -->
+  <div id="cabinet-shell">
+    <!-- #marquee — Top banner, title, flashing stepped indicator lights -->
+    <header id="marquee">
+      <div class="marquee-bulbs" aria-hidden="true">
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span>
+      </div>
+
+      <div class="marquee-main">
+        <div class="brand-block">
+          <h1 class="brand-title">Casino Sampler</h1>
+          <span class="brand-sub">6-Lane Crate Scrambler</span>
+        </div>
+
+        <div class="top-stats">
+          <div class="stat-pill" title="Web Audio Engine state">
+            <span class="audio-dot" id="audio-status-dot"></span>
+            <span id="audio-status-text">AUDIO: STANDBY</span>
+          </div>
+          <div class="stat-pill" title="Indexed local audio files (.wav, .mp3, .ogg, .flac)">
+            <span>INDEXED:</span>
+            <strong id="indexed-count">0</strong>
+            <span id="scan-spinner" hidden>SCANNING…</span>
+          </div>
+          <div class="stat-pill" title="Added local sample folders">
+            <span>FOLDERS:</span>
+            <strong id="folder-count">0</strong>
+          </div>
+          <button type="button" class="btn-primary-util" id="btn-manage-folders">
+            Manage Sample Folders
+          </button>
+        </div>
+      </div>
+
+      <div class="marquee-bulbs" aria-hidden="true">
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+        <span class="bulb"></span>
+      </div>
+    </header>
+
+    <!-- Global playback / audition controls -->
+    <section class="control-bar" aria-label="Global Playback Controls">
+      <div class="control-group">
+        <span class="group-label">Preview Mode:</span>
+        <div class="segmented" role="group" aria-label="Preview Mode Selector">
+          <button type="button" id="mode-mono" class="active" title="Monophonic (Tape Scrubber): entering a lane stops the previous sample first">
+            Mono
+          </button>
+          <button type="button" id="mode-poly" title="Polyphonic: sample previews overlap naturally">
+            Poly
+          </button>
+        </div>
+
+        <button type="button" class="btn-util is-on" id="btn-hover-toggle" title="Toggle hover-to-audition when moving the mouse into a lane">
+          Hover Audition: ON
+        </button>
+
+        <button type="button" class="btn-util is-on-amber" id="btn-crash-toggle" title="Slot Machine Crash: fire all enabled, unmuted, unlocked lanes simultaneously when a master spin finishes">
+          Crash: ON
+        </button>
+      </div>
+
+      <div class="control-group">
+        <button type="button" class="btn-util" id="btn-play-all" title="Trigger all enabled, unmuted lanes together">
+          Fire All
+        </button>
+        <button type="button" class="btn-util is-danger" id="btn-stop-all" title="Stop all playing audio immediately (Esc)">
+          Stop All
+        </button>
+        <button type="button" class="btn-util" id="btn-unlock-all" title="Unlock all 6 lanes">
+          Unlock All
+        </button>
+      </div>
+    </section>
+
+    <!-- Main deck: #reel-window (6 lanes) + #lever-control -->
+    <main class="deck-layout">
+      <section id="reel-window" aria-label="6 Sample Lanes"></section>
+
+      <aside id="lever-control" aria-label="Master Spin Control">
+        <div class="lever-header">Master Pull</div>
+        <div class="lever-track" aria-hidden="true">
+          <div class="lever-stem"></div>
+          <div class="lever-knob"></div>
+        </div>
+        <button type="button" class="btn-spin" id="btn-spin" disabled title="Spin all enabled, unlocked lanes (Space)">
+          <span>SPIN /<br />PULL LEVER</span>
+          <span class="spin-sub">[ SPACE ]</span>
+        </button>
+        <div class="lever-footer">
+          Scramble 1.0s<br />
+          Client-side only
+        </div>
+      </aside>
+    </main>
+
+    <!-- Footer status bar -->
+    <footer class="status-bar">
+      <div class="status-msg" id="status-msg">Add one or more local sample folders to begin spinning.</div>
+      <div class="status-shortcuts">SPACE: Spin · ESC: Stop All · Double-click Pitch: Reset 0 st</div>
+    </footer>
+  </div>
+
+  <!-- Folder Manager Modal -->
+  <div class="modal-backdrop" id="folder-modal" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="folder-modal-title">Manage Sample Folders</h2>
+        <button type="button" class="btn-util" id="btn-close-modal">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-actions">
+          <button type="button" class="btn-primary-util" id="btn-add-folder-fs">
+            + Add Folder (Directory Picker)
+          </button>
+          <button type="button" class="btn-util" id="btn-add-folder-fallback">
+            + Add Folder (Fallback Input)
+          </button>
+          <button type="button" class="btn-util is-danger" id="btn-clear-folders">
+            Clear All
+          </button>
+        </div>
+
+        <div class="modal-note">
+          Scans recursively for <strong>.wav</strong>, <strong>.mp3</strong>, <strong>.ogg</strong>, and <strong>.flac</strong> strictly in memory on your machine. Nothing is uploaded. Only the 6 loaded lanes are decoded into RAM.
+        </div>
+
+        <div id="folder-list" class="folder-list">
+          <div class="folder-empty">No folders indexed yet.</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="stat-pill">Total Indexed: <strong id="modal-indexed-count">0</strong></span>
+        <button type="button" class="btn-util is-on" id="btn-modal-done">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden fallback directory input -->
+  <input type="file" id="fallback-dir-input" webkitdirectory multiple accept="audio/*,.wav,.mp3,.ogg,.flac" />
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =======================================================================
+         CONSTANTS & CONFIGURATION
+         ======================================================================= */
+      const LANE_COUNT = 6;
+      const SUPPORTED_EXT_RE = /\.(wav|mp3|ogg|flac)$/i;
+      const SPIN_DURATION_MS = 1000;
+      const SCRAMBLE_TICK_MS = 55;
+      const SCAN_YIELD_EVERY = 200;
+      const WAVEFORM_POINTS = 220;
+
+      /* =======================================================================
+         APPLICATION STATE
+         ======================================================================= */
+      const state = {
+        folders: [],         // Array<{ id, name, source: 'fs'|'input', count, handle? }>
+        library: [],         // Array<SampleEntry>
+        previewMode: "mono", // 'mono' | 'poly'
+        hoverEnabled: true,
+        crashEnabled: true,
+        isSpinning: false,
+        isScanning: false,
+        nextFolderId: 1,
+        lanes: Array.from({ length: LANE_COUNT }, (_, i) => ({
+          index: i,
+          enabled: true,
+          locked: false,
+          muted: false,
+          loop: false,
+          pitch: 0,            // -12 .. +12 semitones
+          sample: null,        // SampleEntry | null
+          error: null,         // string | null
+          peaks: null,         // Float32Array | null
+          duration: 0,         // seconds
+          sampleRate: 0,
+          channels: 0,
+          loadToken: 0,
+          isScrambling: false,
+        })),
+      };
+
+      /* =======================================================================
+         WEB AUDIO ENGINE (bounded to 6 cached AudioBuffers)
+         ======================================================================= */
+      class AudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.masterGain = null;
+          this.compressor = null;
+          this.bufferCache = new Map(); // laneIndex -> { sampleId, buffer }
+          this.activeVoices = new Map(); // laneIndex -> Set<Voice>
+          this.rafId = null;
+          this.onStateChange = null;
+        }
+
+        ensureContext() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) {
+              throw new Error("Web Audio API is not supported in this browser.");
+            }
+            this.ctx = new AudioCtx();
+            this.compressor = this.ctx.createDynamicsCompressor();
+            this.compressor.threshold.setValueAtTime(-6, this.ctx.currentTime);
+            this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+            this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+            this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+            this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.setValueAtTime(0.9, this.ctx.currentTime);
+
+            this.compressor.connect(this.masterGain);
+            this.masterGain.connect(this.ctx.destination);
+          }
+          if (this.ctx.state === "suspended") {
+            this.ctx.resume().catch(() => {});
+          }
+          if (this.onStateChange) this.onStateChange(this.ctx.state);
+          return this.ctx;
+        }
+
+        async resumeIfNeeded() {
+          const ctx = this.ensureContext();
+          if (ctx.state === "suspended") {
+            try {
+              await ctx.resume();
+            } catch (_) {
+              /* Browser policy may require another gesture */
+            }
+          }
+          if (this.onStateChange) this.onStateChange(ctx.state);
+          return ctx;
+        }
+
+        getCachedBuffer(laneIndex, sampleId) {
+          const entry = this.bufferCache.get(laneIndex);
+          if (entry && entry.sampleId === sampleId) {
+            return entry.buffer;
+          }
+          return null;
+        }
+
+        setCachedBuffer(laneIndex, sampleId, buffer) {
+          this.bufferCache.set(laneIndex, { sampleId, buffer });
+        }
+
+        clearLaneBuffer(laneIndex) {
+          this.bufferCache.delete(laneIndex);
+        }
+
+        async decodeFileToLane(laneIndex, sample) {
+          const ctx = this.ensureContext();
+          const file = await sample.getFile();
+          const arrayBuffer = await file.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arrayBuffer);
+          return decoded;
+        }
+
+        isLanePlaying(laneIndex) {
+          const set = this.activeVoices.get(laneIndex);
+          return Boolean(set && set.size > 0);
+        }
+
+        getLanePlayhead(laneIndex) {
+          const set = this.activeVoices.get(laneIndex);
+          if (!set || set.size === 0 || !this.ctx) return null;
+          let latest = null;
+          for (const v of set) {
+            latest = v;
+          }
+          if (!latest || !latest.buffer || latest.buffer.duration <= 0) return null;
+          const elapsedSec = Math.max(0, this.ctx.currentTime - latest.startCtxTime);
+          const posSec = elapsedSec * latest.rate;
+          if (latest.loop) {
+            return (posSec % latest.buffer.duration) / latest.buffer.duration;
+          }
+          return Math.min(1, posSec / latest.buffer.duration);
+        }
+
+        stopLane(laneIndex) {
+          const set = this.activeVoices.get(laneIndex);
+          if (!set || set.size === 0) return;
+          const now = this.ctx ? this.ctx.currentTime : 0;
+          for (const voice of Array.from(set)) {
+            this._fadeOutAndStop(voice, now);
+          }
+          set.clear();
+          this._notifyPlayState(laneIndex, false);
+        }
+
+        stopAll() {
+          for (const laneIndex of Array.from(this.activeVoices.keys())) {
+            this.stopLane(laneIndex);
+          }
+        }
+
+        _fadeOutAndStop(voice, now) {
+          if (voice.stopping) return;
+          voice.stopping = true;
+          try {
+            const g = voice.gain.gain;
+            g.cancelScheduledValues(now);
+            g.setValueAtTime(Math.max(0.0001, g.value), now);
+            g.linearRampToValueAtTime(0.0001, now + 0.006);
+            voice.source.stop(now + 0.008);
+          } catch (_) {
+            try { voice.source.stop(); } catch (_) {}
+          }
+        }
+
+        updateLanePitch(laneIndex, semitones) {
+          const set = this.activeVoices.get(laneIndex);
+          if (!set || !this.ctx) return;
+          const rate = Math.pow(2, semitones / 12);
+          const now = this.ctx.currentTime;
+          for (const voice of set) {
+            // Re-anchor playhead estimate on rate change
+            const elapsed = Math.max(0, now - voice.startCtxTime);
+            const playedSec = elapsed * voice.rate;
+            voice.rate = rate;
+            voice.startCtxTime = now - playedSec / rate;
+            try {
+              voice.source.playbackRate.setValueAtTime(rate, now);
+            } catch (_) {}
+          }
+        }
+
+        updateLaneLoop(laneIndex, shouldLoop) {
+          const set = this.activeVoices.get(laneIndex);
+          if (!set) return;
+          for (const voice of set) {
+            voice.loop = shouldLoop;
+            try {
+              voice.source.loop = shouldLoop;
+            } catch (_) {}
+          }
+        }
+
+        playLane(laneIndex, opts = {}) {
+          const lane = state.lanes[laneIndex];
+          if (!lane || !lane.enabled || lane.muted || !lane.sample) return false;
+          const buffer = this.getCachedBuffer(laneIndex, lane.sample.id);
+          if (!buffer) return false;
+
+          const ctx = this.ensureContext();
+          const mode = opts.forcePoly ? "poly" : state.previewMode;
+          if (mode === "mono") {
+            this.stopAll();
+          } else if (opts.retriggerSameLane !== false) {
+            // Keep poly overlapping clean across lanes; retrigger cleanly within the same lane
+            this.stopLane(laneIndex);
+          }
+
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          const rate = Math.pow(2, lane.pitch / 12);
+          source.playbackRate.value = rate;
+          source.loop = lane.loop;
+
+          const gain = ctx.createGain();
+          const now = ctx.currentTime;
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(1.0, now + 0.003);
+
+          source.connect(gain);
+          gain.connect(this.compressor);
+
+          const voice = {
+            source,
+            gain,
+            buffer,
+            rate,
+            loop: lane.loop,
+            startCtxTime: now,
+            stopping: false,
+          };
+
+          if (!this.activeVoices.has(laneIndex)) {
+            this.activeVoices.set(laneIndex, new Set());
+          }
+          const voiceSet = this.activeVoices.get(laneIndex);
+          voiceSet.add(voice);
+
+          source.onended = () => {
+            voiceSet.delete(voice);
+            try { source.disconnect(); } catch (_) {}
+            try { gain.disconnect(); } catch (_) {}
+            if (voiceSet.size === 0) {
+              this._notifyPlayState(laneIndex, false);
+            }
+          };
+
+          source.start(now);
+          this._notifyPlayState(laneIndex, true);
+          this._ensurePlayheadLoop();
+          return true;
+        }
+
+        _notifyPlayState(laneIndex, playing) {
+          const el = laneDOM[laneIndex]?.row;
+          if (el) {
+            el.classList.toggle("is-playing", playing);
+          }
+          if (!playing) {
+            drawLaneWaveform(laneIndex);
+          }
+        }
+
+        _ensurePlayheadLoop() {
+          if (this.rafId !== null) return;
+          const tick = () => {
+            let anyActive = false;
+            for (let i = 0; i < LANE_COUNT; i++) {
+              if (this.isLanePlaying(i)) {
+                anyActive = true;
+                drawLaneWaveform(i);
+              }
+            }
+            if (anyActive) {
+              this.rafId = requestAnimationFrame(tick);
+            } else {
+              this.rafId = null;
+            }
+          };
+          this.rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      const audio = new AudioEngine();
+
+      /* =======================================================================
+         DOM REFERENCES
+         ======================================================================= */
+      const cabinetShell = document.getElementById("cabinet-shell");
+      const reelWindow = document.getElementById("reel-window");
+      const leverControl = document.getElementById("lever-control");
+      const btnSpin = document.getElementById("btn-spin");
+      const btnManageFolders = document.getElementById("btn-manage-folders");
+      const btnHoverToggle = document.getElementById("btn-hover-toggle");
+      const btnCrashToggle = document.getElementById("btn-crash-toggle");
+      const btnModeMono = document.getElementById("mode-mono");
+      const btnModePoly = document.getElementById("mode-poly");
+      const btnPlayAll = document.getElementById("btn-play-all");
+      const btnStopAll = document.getElementById("btn-stop-all");
+      const btnUnlockAll = document.getElementById("btn-unlock-all");
+
+      const indexedCountEl = document.getElementById("indexed-count");
+      const modalIndexedCountEl = document.getElementById("modal-indexed-count");
+      const folderCountEl = document.getElementById("folder-count");
+      const scanSpinnerEl = document.getElementById("scan-spinner");
+      const audioStatusDot = document.getElementById("audio-status-dot");
+      const audioStatusText = document.getElementById("audio-status-text");
+      const statusMsgEl = document.getElementById("status-msg");
+
+      const folderModal = document.getElementById("folder-modal");
+      const btnCloseModal = document.getElementById("btn-close-modal");
+      const btnModalDone = document.getElementById("btn-modal-done");
+      const btnAddFolderFS = document.getElementById("btn-add-folder-fs");
+      const btnAddFolderFallback = document.getElementById("btn-add-folder-fallback");
+      const btnClearFolders = document.getElementById("btn-clear-folders");
+      const folderListEl = document.getElementById("folder-list");
+      const fallbackDirInput = document.getElementById("fallback-dir-input");
+
+      const laneDOM = [];
+
+      audio.onStateChange = (ctxState) => {
+        if (ctxState === "running") {
+          audioStatusDot.classList.add("ready");
+          audioStatusText.textContent = "AUDIO: READY";
+        } else {
+          audioStatusDot.classList.remove("ready");
+          audioStatusText.textContent = `AUDIO: ${String(ctxState).toUpperCase()}`;
+        }
+      };
+
+      /* =======================================================================
+         HELPERS
+         ======================================================================= */
+      function setStatus(message, tone = "") {
+        statusMsgEl.textContent = message;
+        statusMsgEl.className = "status-msg" + (tone ? ` is-${tone}` : "");
+      }
+
+      function formatDuration(sec) {
+        if (!sec || !Number.isFinite(sec)) return "--:--";
+        if (sec < 10) return `${sec.toFixed(2)}s`;
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${String(s).padStart(2, "0")}`;
+      }
+
+      function formatSemitones(val) {
+        const n = Number(val);
+        if (n > 0) return `+${n} st`;
+        return `${n} st`;
+      }
+
+      function randomSample() {
+        if (state.library.length === 0) return null;
+        const idx = Math.floor(Math.random() * state.library.length);
+        return state.library[idx];
+      }
+
+      function extractPeaks(audioBuffer, numPoints = WAVEFORM_POINTS) {
+        const channels = audioBuffer.numberOfChannels;
+        const length = audioBuffer.length;
+        const peaks = new Float32Array(numPoints);
+        if (length === 0) return peaks;
+
+        const blockSize = Math.max(1, Math.floor(length / numPoints));
+        for (let i = 0; i < numPoints; i++) {
+          const start = i * blockSize;
+          const end = i === numPoints - 1 ? length : Math.min(length, start + blockSize);
+          let maxAbs = 0;
+          for (let c = 0; c < channels; c++) {
+            const data = audioBuffer.getChannelData(c);
+            const stride = blockSize > 2048 ? Math.floor(blockSize / 512) : 1;
+            for (let s = start; s < end; s += stride) {
+              const v = Math.abs(data[s]);
+              if (v > maxAbs) maxAbs = v;
+            }
+          }
+          peaks[i] = maxAbs;
+        }
+        return peaks;
+      }
+
+      async function copyTextToClipboard(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch (_) {
+            /* fall through */
+          }
+        }
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try {
+          ok = document.execCommand("copy");
+        } catch (_) {
+          ok = false;
+        }
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      function yieldToUI() {
+        return new Promise((resolve) => setTimeout(resolve, 0));
+      }
+
+      /* =======================================================================
+         BUILD 6 FIXED LANE DOM ELEMENTS
+         ======================================================================= */
+      function buildLanes() {
+        reelWindow.innerHTML = "";
+        laneDOM.length = 0;
+
+        for (let i = 0; i < LANE_COUNT; i++) {
+          const row = document.createElement("div");
+          row.className = "lane-row";
+          row.dataset.lane = String(i);
+
+          row.innerHTML = `
+            <div class="lane-power-col">
+              <span class="lane-index">LN 0${i + 1}</span>
+              <button type="button" class="btn-power is-on" data-action="power" title="Enable or disable this lane (disabled lanes are grayed out and skipped during spins and playback)">ON</button>
+            </div>
+
+            <div class="lane-info-col lane-interactive" data-action="audition" title="Click or hover (when enabled) to audition sample">
+              <div class="lane-title-line">
+                <span class="lane-filename">— Empty Slot —</span>
+                <span class="lane-badges"></span>
+              </div>
+              <div class="lane-path">Add a sample folder and pull the lever</div>
+              <div class="lane-meta">
+                <span class="meta-dur">--:--</span>
+                <span class="meta-fmt">—</span>
+              </div>
+            </div>
+
+            <div class="lane-wave-col lane-interactive">
+              <div class="wave-frame" data-action="audition" title="Click to audition sample">
+                <canvas></canvas>
+              </div>
+            </div>
+
+            <div class="lane-controls-col lane-interactive">
+              <div class="lane-btn-row">
+                <button type="button" class="ctrl-btn" data-action="reroll" title="Reroll only this lane">🎲 REROLL</button>
+                <button type="button" class="ctrl-btn" data-action="lock" title="Lock lane to keep this sample during spins">🔒 LOCK</button>
+                <button type="button" class="ctrl-btn" data-action="mute" title="Mute lane audio">🔇 MUTE</button>
+                <button type="button" class="ctrl-btn" data-action="loop" title="Loop lane playback">🔁 LOOP</button>
+                <button type="button" class="ctrl-btn" data-action="copy" title="Copy relative folder path + filename to clipboard">📋 COPY PATH</button>
+                <button type="button" class="ctrl-btn" data-action="save" title="Download sample file for dragging out of Brave's Downloads bar into FL Studio">💾 SAVE</button>
+                <span class="drag-handle" draggable="true" title="Browser security blocks direct OS drag-and-drop into desktop DAWs like FL Studio. Dragging emits the relative path as text — use 💾 SAVE and drag from Downloads for reliable DAW import.">DRAG ↗</span>
+              </div>
+              <div class="pitch-row">
+                <span class="pitch-label">Pitch</span>
+                <input type="range" class="pitch-slider" min="-12" max="12" step="1" value="0" aria-label="Lane ${i + 1} pitch in semitones" title="Adjust pitch/playback speed (-12 to +12 semitones). Double-click to reset to 0." />
+                <button type="button" class="pitch-badge" data-action="pitch-reset" title="Click or double-click slider to reset pitch to 0 semitones">0 st</button>
+              </div>
+            </div>
+          `;
+
+          reelWindow.appendChild(row);
+
+          const refs = {
+            row,
+            btnPower: row.querySelector('[data-action="power"]'),
+            infoCol: row.querySelector(".lane-info-col"),
+            filename: row.querySelector(".lane-filename"),
+            badges: row.querySelector(".lane-badges"),
+            path: row.querySelector(".lane-path"),
+            metaDur: row.querySelector(".meta-dur"),
+            metaFmt: row.querySelector(".meta-fmt"),
+            waveFrame: row.querySelector(".wave-frame"),
+            canvas: row.querySelector("canvas"),
+            btnReroll: row.querySelector('[data-action="reroll"]'),
+            btnLock: row.querySelector('[data-action="lock"]'),
+            btnMute: row.querySelector('[data-action="mute"]'),
+            btnLoop: row.querySelector('[data-action="loop"]'),
+            btnCopy: row.querySelector('[data-action="copy"]'),
+            btnSave: row.querySelector('[data-action="save"]'),
+            dragHandle: row.querySelector(".drag-handle"),
+            pitchSlider: row.querySelector(".pitch-slider"),
+            pitchBadge: row.querySelector(".pitch-badge"),
+          };
+
+          bindLaneEvents(i, refs);
+          laneDOM.push(refs);
+        }
+
+        // Resize observer for crisp HiDPI waveforms
+        if (window.ResizeObserver) {
+          const ro = new ResizeObserver(() => {
+            for (let i = 0; i < LANE_COUNT; i++) {
+              drawLaneWaveform(i);
+            }
+          });
+          ro.observe(reelWindow);
+        } else {
+          window.addEventListener("resize", () => {
+            for (let i = 0; i < LANE_COUNT; i++) {
+              drawLaneWaveform(i);
+            }
+          });
+        }
+      }
+
+      function bindLaneEvents(i, refs) {
+        // Hover-to-audition
+        refs.row.addEventListener("mouseenter", () => {
+          if (!state.hoverEnabled || state.isSpinning) return;
+          const lane = state.lanes[i];
+          if (!lane.enabled || lane.muted || !lane.sample) return;
+          audio.resumeIfNeeded().then(() => {
+            if (!state.isSpinning) {
+              audio.playLane(i);
+            }
+          });
+        });
+
+        // Click file info or waveform to audition manually
+        const triggerClickAudition = () => {
+          const lane = state.lanes[i];
+          if (!lane.enabled || !lane.sample) return;
+          if (lane.muted) {
+            setStatus(`Lane 0${i + 1} is muted — unmute to audition.`, "warn");
+            return;
+          }
+          audio.resumeIfNeeded().then(() => {
+            const ok = audio.playLane(i);
+            if (!ok && lane.error) {
+              setStatus(`Lane 0${i + 1}: ${lane.error}`, "warn");
+            }
+          });
+        };
+        refs.infoCol.addEventListener("click", triggerClickAudition);
+        refs.waveFrame.addEventListener("click", triggerClickAudition);
+
+        // Power toggle
+        refs.btnPower.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          lane.enabled = !lane.enabled;
+          if (!lane.enabled) {
+            audio.stopLane(i);
+          }
+          renderLane(i);
+          setStatus(`Lane 0${i + 1} ${lane.enabled ? "enabled" : "disabled"}.`);
+        });
+
+        // Single-lane Reroll
+        refs.btnReroll.addEventListener("click", () => {
+          rerollLane(i);
+        });
+
+        // Lock toggle
+        refs.btnLock.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          lane.locked = !lane.locked;
+          renderLane(i);
+          setStatus(`Lane 0${i + 1} ${lane.locked ? "locked" : "unlocked"}.`);
+        });
+
+        // Mute toggle
+        refs.btnMute.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          lane.muted = !lane.muted;
+          if (lane.muted) {
+            audio.stopLane(i);
+          }
+          renderLane(i);
+          setStatus(`Lane 0${i + 1} ${lane.muted ? "muted" : "unmuted"}.`);
+        });
+
+        // Loop toggle
+        refs.btnLoop.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          lane.loop = !lane.loop;
+          audio.updateLaneLoop(i, lane.loop);
+          renderLane(i);
+          setStatus(`Lane 0${i + 1} loop ${lane.loop ? "ON" : "OFF"}.`);
+        });
+
+        // Copy Path
+        refs.btnCopy.addEventListener("click", async () => {
+          const lane = state.lanes[i];
+          if (!lane.sample) {
+            setStatus(`Lane 0${i + 1} has no sample loaded.`, "warn");
+            return;
+          }
+          const ok = await copyTextToClipboard(lane.sample.relPath);
+          if (ok) {
+            const orig = refs.btnCopy.textContent;
+            refs.btnCopy.textContent = "✓ COPIED";
+            refs.btnCopy.classList.add("is-copied");
+            setStatus(`Copied path: ${lane.sample.relPath}`, "ok");
+            setTimeout(() => {
+              refs.btnCopy.textContent = orig;
+              refs.btnCopy.classList.remove("is-copied");
+            }, 1200);
+          } else {
+            setStatus("Clipboard write blocked by browser.", "warn");
+          }
+        });
+
+        // Save / Download for FL Studio drag-out from Downloads bar
+        refs.btnSave.addEventListener("click", async () => {
+          const lane = state.lanes[i];
+          if (!lane.sample) {
+            setStatus(`Lane 0${i + 1} has no sample loaded.`, "warn");
+            return;
+          }
+          try {
+            const file = await lane.sample.getFile();
+            const url = URL.createObjectURL(file);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = lane.sample.name;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            setStatus(`Saved "${lane.sample.name}" — drag it from Downloads into your DAW.`, "ok");
+          } catch (err) {
+            setStatus(`Failed to save "${lane.sample.name}": ${err.message}`, "warn");
+          }
+        });
+
+        // Drag-out handle with browser OLE drag limitation hint
+        refs.dragHandle.addEventListener("dragstart", (e) => {
+          const lane = state.lanes[i];
+          if (!lane.sample) {
+            e.preventDefault();
+            return;
+          }
+          e.dataTransfer.effectAllowed = "copy";
+          e.dataTransfer.setData("text/plain", lane.sample.relPath);
+          setStatus(
+            "Browser limit: direct OS drag into FL Studio isn't supported. Use 💾 SAVE and drag from Downloads.",
+            "warn"
+          );
+        });
+
+        // Pitch slider live update
+        refs.pitchSlider.addEventListener("input", () => {
+          const lane = state.lanes[i];
+          const val = parseInt(refs.pitchSlider.value, 10) || 0;
+          lane.pitch = val;
+          audio.updateLanePitch(i, val);
+          updatePitchUI(i);
+        });
+
+        const resetPitch = () => {
+          const lane = state.lanes[i];
+          lane.pitch = 0;
+          refs.pitchSlider.value = "0";
+          audio.updateLanePitch(i, 0);
+          updatePitchUI(i);
+          setStatus(`Lane 0${i + 1} pitch reset to 0 st.`);
+        };
+
+        refs.pitchSlider.addEventListener("dblclick", resetPitch);
+        refs.pitchBadge.addEventListener("click", resetPitch);
+      }
+
+      /* =======================================================================
+         RENDERING
+         ======================================================================= */
+      function updatePitchUI(i) {
+        const lane = state.lanes[i];
+        const refs = laneDOM[i];
+        refs.pitchSlider.value = String(lane.pitch);
+        refs.pitchBadge.textContent = formatSemitones(lane.pitch);
+        refs.pitchBadge.classList.toggle("shifted", lane.pitch !== 0);
+      }
+
+      function renderLane(i) {
+        const lane = state.lanes[i];
+        const refs = laneDOM[i];
+
+        refs.row.classList.toggle("is-disabled", !lane.enabled);
+        refs.row.classList.toggle("is-locked", lane.locked);
+        refs.row.classList.toggle("is-muted", lane.muted);
+        refs.row.classList.toggle("is-scrambling", lane.isScrambling);
+
+        refs.btnPower.classList.toggle("is-on", lane.enabled);
+        refs.btnPower.textContent = lane.enabled ? "ON" : "OFF";
+
+        refs.btnLock.classList.toggle("is-locked", lane.locked);
+        refs.btnMute.classList.toggle("is-muted", lane.muted);
+        refs.btnLoop.classList.toggle("is-loop", lane.loop);
+
+        const hasLibrary = state.library.length > 0;
+        const hasSample = Boolean(lane.sample);
+        refs.btnReroll.disabled = !lane.enabled || lane.locked || !hasLibrary || state.isSpinning;
+        refs.btnCopy.disabled = !hasSample;
+        refs.btnSave.disabled = !hasSample;
+
+        if (!lane.isScrambling) {
+          if (lane.sample) {
+            refs.filename.textContent = lane.sample.name;
+            refs.path.textContent = lane.sample.dirPath || lane.sample.folderName;
+            refs.metaDur.textContent = formatDuration(lane.duration);
+            const ext = lane.sample.name.split(".").pop().toUpperCase();
+            refs.metaFmt.textContent = lane.sampleRate
+              ? `${ext} · ${(lane.sampleRate / 1000).toFixed(1)}kHz · ${lane.channels}ch`
+              : ext;
+          } else {
+            refs.filename.textContent = "— Empty Slot —";
+            refs.path.textContent = hasLibrary
+              ? "Press SPIN or 🎲 REROLL to load a sample"
+              : "Add a sample folder to begin";
+            refs.metaDur.textContent = "--:--";
+            refs.metaFmt.textContent = "—";
+          }
+        }
+
+        // Badges
+        const badges = [];
+        if (lane.locked) badges.push('<span class="badge badge-lock">LOCK</span>');
+        if (lane.muted) badges.push('<span class="badge badge-mute">MUTE</span>');
+        if (lane.loop) badges.push('<span class="badge badge-loop">LOOP</span>');
+        if (lane.error) badges.push('<span class="badge badge-err">ERR</span>');
+        refs.badges.innerHTML = badges.join("");
+
+        updatePitchUI(i);
+        drawLaneWaveform(i);
+      }
+
+      function renderAllLanes() {
+        for (let i = 0; i < LANE_COUNT; i++) {
+          renderLane(i);
+        }
+      }
+
+      function drawLaneWaveform(i) {
+        const lane = state.lanes[i];
+        const refs = laneDOM[i];
+        if (!refs) return;
+        const canvas = refs.canvas;
+        const rect = refs.waveFrame.getBoundingClientRect();
+        const width = Math.max(1, Math.floor(rect.width));
+        const height = Math.max(1, Math.floor(rect.height));
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+        if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+          canvas.width = width * dpr;
+          canvas.height = height * dpr;
+        }
+
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const styles = getComputedStyle(document.documentElement);
+        const bgColor = styles.getPropertyValue("--wave-bg").trim() || "#080b11";
+        const gridColor = styles.getPropertyValue("--wave-grid").trim() || "#151c29";
+        const lineColor = lane.muted || !lane.enabled
+          ? (styles.getPropertyValue("--wave-line-muted").trim() || "#475569")
+          : lane.locked
+            ? (styles.getPropertyValue("--wave-line-locked").trim() || "#f5b82e")
+            : (styles.getPropertyValue("--wave-line").trim() || "#29f08a");
+        const playheadColor = styles.getPropertyValue("--wave-playhead").trim() || "#ff3366";
+
+        // Background
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, width, height);
+
+        // Center baseline & subtle vertical ticks
+        const midY = Math.round(height / 2) + 0.5;
+        ctx.strokeStyle = gridColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, midY);
+        ctx.lineTo(width, midY);
+        for (let q = 1; q < 4; q++) {
+          const x = Math.round((width * q) / 4) + 0.5;
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+        }
+        ctx.stroke();
+
+        // Scrambling bars
+        if (lane.isScrambling) {
+          ctx.fillStyle = "#f5b82e";
+          const bars = 28;
+          const step = width / bars;
+          for (let b = 0; b < bars; b++) {
+            const h = (0.15 + Math.random() * 0.72) * (height - 8);
+            ctx.fillRect(Math.floor(b * step) + 1, Math.floor(midY - h / 2), Math.max(1, Math.floor(step - 2)), Math.max(2, Math.floor(h)));
+          }
+          return;
+        }
+
+        // Error text
+        if (lane.error) {
+          ctx.fillStyle = "#fca5a5";
+          ctx.font = "bold 10px ui-monospace, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("DECODE ERROR", width / 2, midY);
+          return;
+        }
+
+        // Empty state
+        if (!lane.peaks) {
+          ctx.fillStyle = "#334155";
+          ctx.font = "10px ui-monospace, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(lane.sample ? "LOADING…" : "NO SAMPLE", width / 2, midY);
+          return;
+        }
+
+        // Crisp vertical-peak line waveform
+        const peaks = lane.peaks;
+        const n = peaks.length;
+        const maxHalfH = height / 2 - 4;
+
+        ctx.strokeStyle = lineColor;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        for (let x = 0; x < width; x++) {
+          const pIdx = Math.min(n - 1, Math.floor((x / width) * n));
+          const amp = peaks[pIdx];
+          const halfH = Math.max(0.75, amp * maxHalfH);
+          const px = x + 0.5;
+          ctx.moveTo(px, midY - halfH);
+          ctx.lineTo(px, midY + halfH);
+        }
+        ctx.stroke();
+
+        // Playhead line
+        const progress = audio.getLanePlayhead(i);
+        if (progress !== null) {
+          const px = Math.round(progress * width) + 0.5;
+          ctx.strokeStyle = playheadColor;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(px, 0);
+          ctx.lineTo(px, height);
+          ctx.stroke();
+        }
+      }
+
+      /* =======================================================================
+         SAMPLE LOADING & SPIN / REROLL ENGINE
+         ======================================================================= */
+      async function loadSampleIntoLane(laneIndex, sample) {
+        const lane = state.lanes[laneIndex];
+        const token = ++lane.loadToken;
+
+        audio.stopLane(laneIndex);
+        audio.clearLaneBuffer(laneIndex);
+
+        lane.sample = sample;
+        lane.error = null;
+        lane.peaks = null;
+        lane.duration = 0;
+        lane.sampleRate = 0;
+        lane.channels = 0;
+
+        if (!sample) {
+          renderLane(laneIndex);
+          return false;
+        }
+
+        renderLane(laneIndex);
+
+        try {
+          const buffer = await audio.decodeFileToLane(laneIndex, sample);
+          // Race guard: ignore if another spin/reroll started while decoding
+          if (lane.loadToken !== token) return false;
+
+          audio.setCachedBuffer(laneIndex, sample.id, buffer);
+          lane.peaks = extractPeaks(buffer, WAVEFORM_POINTS);
+          lane.duration = buffer.duration;
+          lane.sampleRate = buffer.sampleRate;
+          lane.channels = buffer.numberOfChannels;
+          lane.error = null;
+          renderLane(laneIndex);
+          return true;
+        } catch (err) {
+          if (lane.loadToken !== token) return false;
+          lane.error = err && err.message ? err.message : "Could not decode audio";
+          lane.peaks = null;
+          renderLane(laneIndex);
+          return false;
+        }
+      }
+
+      async function rerollLane(laneIndex) {
+        const lane = state.lanes[laneIndex];
+        if (!lane.enabled || lane.locked || state.isSpinning || state.library.length === 0) {
+          return;
+        }
+        await audio.resumeIfNeeded();
+        const chosen = randomSample();
+        if (!chosen) return;
+
+        // Brief snappy scramble visual for single lane
+        lane.isScrambling = true;
+        audio.stopLane(laneIndex);
+        renderLane(laneIndex);
+
+        const refs = laneDOM[laneIndex];
+        let ticks = 0;
+        const timer = setInterval(() => {
+          const fake = randomSample();
+          if (fake) {
+            refs.filename.textContent = fake.name;
+            refs.path.textContent = fake.dirPath || fake.folderName;
+          }
+          drawLaneWaveform(laneIndex);
+          ticks++;
+          if (ticks >= 4) {
+            clearInterval(timer);
+            lane.isScrambling = false;
+            loadSampleIntoLane(laneIndex, chosen).then((ok) => {
+              if (ok && lane.enabled && !lane.muted) {
+                audio.playLane(laneIndex);
+              }
+            });
+            setStatus(`Lane 0${laneIndex + 1} rolled: ${chosen.name}`, "ok");
+          }
+        }, 45);
+      }
+
+      async function spin() {
+        if (state.isSpinning) return;
+        if (state.library.length === 0) {
+          openFolderModal();
+          setStatus("Add at least one sample folder before spinning.", "warn");
+          return;
+        }
+
+        const targets = state.lanes.filter((l) => l.enabled && !l.locked);
+        if (targets.length === 0) {
+          setStatus("All enabled lanes are locked (or all lanes are disabled).", "warn");
+          return;
+        }
+
+        await audio.resumeIfNeeded();
+
+        state.isSpinning = true;
+        cabinetShell.classList.add("is-spinning");
+        leverControl.classList.add("is-pulling");
+        btnSpin.disabled = true;
+
+        // Pick final winners right away and start decoding them in parallel during the 1s scramble
+        const winners = new Map();
+        const decodePromises = [];
+
+        for (const lane of targets) {
+          audio.stopLane(lane.index);
+          const pick = randomSample();
+          winners.set(lane.index, pick);
+          lane.isScrambling = true;
+          renderLane(lane.index);
+
+          // Pre-decode while scrambling so Crash fires tightly together
+          const token = ++lane.loadToken;
+          audio.clearLaneBuffer(lane.index);
+          decodePromises.push(
+            (async () => {
+              try {
+                const buf = await audio.decodeFileToLane(lane.index, pick);
+                return { laneIndex: lane.index, token, sample: pick, buffer: buf, error: null };
+              } catch (err) {
+                return {
+                  laneIndex: lane.index,
+                  token,
+                  sample: pick,
+                  buffer: null,
+                  error: err && err.message ? err.message : "Could not decode audio",
+                };
+              }
+            })()
+          );
+        }
+
+        setStatus(`Spinning ${targets.length} lane${targets.length === 1 ? "" : "s"}…`, "accent");
+
+        // Snappy 1-second text/path scrambling animation
+        const scrambleTimer = setInterval(() => {
+          for (const lane of targets) {
+            const fake = randomSample();
+            const refs = laneDOM[lane.index];
+            if (fake && refs) {
+              refs.filename.textContent = fake.name;
+              refs.path.textContent = fake.dirPath || fake.folderName;
+            }
+            drawLaneWaveform(lane.index);
+          }
+        }, SCRAMBLE_TICK_MS);
+
+        const waitTimer = new Promise((resolve) => setTimeout(resolve, SPIN_DURATION_MS));
+        const [, results] = await Promise.all([waitTimer, Promise.all(decodePromises)]);
+
+        clearInterval(scrambleTimer);
+
+        // Lock in winners
+        for (const res of results) {
+          const lane = state.lanes[res.laneIndex];
+          lane.isScrambling = false;
+          if (lane.loadToken !== res.token) continue;
+
+          lane.sample = res.sample;
+          if (res.buffer) {
+            audio.setCachedBuffer(res.laneIndex, res.sample.id, res.buffer);
+            lane.peaks = extractPeaks(res.buffer, WAVEFORM_POINTS);
+            lane.duration = res.buffer.duration;
+            lane.sampleRate = res.buffer.sampleRate;
+            lane.channels = res.buffer.numberOfChannels;
+            lane.error = null;
+          } else {
+            lane.peaks = null;
+            lane.duration = 0;
+            lane.sampleRate = 0;
+            lane.channels = 0;
+            lane.error = res.error;
+          }
+          renderLane(res.laneIndex);
+        }
+
+        state.isSpinning = false;
+        cabinetShell.classList.remove("is-spinning");
+        setTimeout(() => leverControl.classList.remove("is-pulling"), 100);
+        updateLibraryStats();
+
+        // Slot Machine Crash: fire all enabled, unmuted, unlocked lanes together
+        if (state.crashEnabled) {
+          let fired = 0;
+          for (const lane of targets) {
+            if (lane.enabled && !lane.muted && lane.sample && !lane.error) {
+              if (audio.playLane(lane.index, { forcePoly: true })) {
+                fired++;
+              }
+            }
+          }
+          setStatus(`Spin locked! Slot Machine Crash fired ${fired} lane${fired === 1 ? "" : "s"}.`, "ok");
+        } else {
+          setStatus(`Spin locked (${targets.length} lane${targets.length === 1 ? "" : "s"} updated).`, "ok");
+        }
+      }
+
+      /* Expose spin() cleanly on window as specified for skin integration */
+      window.spin = spin;
+
+      /* =======================================================================
+         FOLDER MANAGEMENT & ASYNC RECURSIVE DIRECTORY SCANNING
+         ======================================================================= */
+      function updateLibraryStats() {
+        const count = state.library.length;
+        indexedCountEl.textContent = count.toLocaleString();
+        modalIndexedCountEl.textContent = count.toLocaleString();
+        folderCountEl.textContent = String(state.folders.length);
+        scanSpinnerEl.hidden = !state.isScanning;
+        btnSpin.disabled = count === 0 || state.isSpinning;
+        renderFolderList();
+        renderAllLanes();
+      }
+
+      function renderFolderList() {
+        if (state.folders.length === 0) {
+          folderListEl.innerHTML = '<div class="folder-empty">No folders indexed yet. Click "+ Add Folder" above to scan local samples.</div>';
+          return;
+        }
+        folderListEl.innerHTML = "";
+        for (const folder of state.folders) {
+          const item = document.createElement("div");
+          item.className = "folder-item";
+          const sourceLabel = folder.source === "fs" ? "File System API" : "Fallback Input";
+          item.innerHTML = `
+            <div class="folder-item-info">
+              <div class="folder-item-name"></div>
+              <div class="folder-item-meta">${folder.count.toLocaleString()} audio file${folder.count === 1 ? "" : "s"} · ${sourceLabel}</div>
+            </div>
+            <button type="button" class="btn-util is-danger">Remove</button>
+          `;
+          item.querySelector(".folder-item-name").textContent = folder.name;
+          item.querySelector("button").addEventListener("click", () => removeFolder(folder.id));
+          folderListEl.appendChild(item);
+        }
+      }
+
+      function removeFolder(folderId) {
+        const removed = state.folders.find((f) => f.id === folderId);
+        state.folders = state.folders.filter((f) => f.id !== folderId);
+        state.library = state.library.filter((s) => s.folderId !== folderId);
+
+        // Clear any lanes that pointed to removed files
+        for (const lane of state.lanes) {
+          if (lane.sample && lane.sample.folderId === folderId) {
+            audio.stopLane(lane.index);
+            audio.clearLaneBuffer(lane.index);
+            lane.sample = null;
+            lane.peaks = null;
+            lane.duration = 0;
+            lane.sampleRate = 0;
+            lane.channels = 0;
+            lane.error = null;
+          }
+        }
+
+        updateLibraryStats();
+        if (removed) {
+          setStatus(`Removed folder "${removed.name}".`);
+        }
+      }
+
+      function clearAllFolders() {
+        audio.stopAll();
+        state.folders = [];
+        state.library = [];
+        for (const lane of state.lanes) {
+          audio.clearLaneBuffer(lane.index);
+          lane.sample = null;
+          lane.peaks = null;
+          lane.duration = 0;
+          lane.sampleRate = 0;
+          lane.channels = 0;
+          lane.error = null;
+        }
+        updateLibraryStats();
+        setStatus("Cleared all indexed sample folders.");
+      }
+
+      async function addFolderWithFSAPI() {
+        if (!window.showDirectoryPicker) {
+          setStatus("showDirectoryPicker is unavailable in this browser — opening fallback folder input.", "warn");
+          fallbackDirInput.click();
+          return;
+        }
+
+        let dirHandle;
+        try {
+          dirHandle = await window.showDirectoryPicker({ mode: "read" });
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            return; // User cancelled picker
+          }
+          setStatus("Directory picker denied or unavailable — try the Fallback Input button.", "warn");
+          return;
+        }
+
+        const folderId = state.nextFolderId++;
+        const folderName = dirHandle.name || `Folder ${folderId}`;
+        const folderRecord = {
+          id: folderId,
+          name: folderName,
+          source: "fs",
+          count: 0,
+          handle: dirHandle,
+        };
+        state.folders.push(folderRecord);
+        state.isScanning = true;
+        updateLibraryStats();
+        setStatus(`Scanning "${folderName}"…`, "accent");
+
+        let foundSinceYield = 0;
+        let sampleCounter = 0;
+
+        async function walk(handle, prefix) {
+          for await (const [name, entry] of handle.entries()) {
+            if (entry.kind === "directory") {
+              await walk(entry, `${prefix}${name}/`);
+            } else if (entry.kind === "file" && SUPPORTED_EXT_RE.test(name)) {
+              const relPath = `${prefix}${name}`;
+              const dirPath = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+              state.library.push({
+                id: `${folderId}:${sampleCounter++}`,
+                folderId,
+                folderName,
+                name,
+                dirPath,
+                relPath,
+                getFile: () => entry.getFile(),
+              });
+              folderRecord.count++;
+              foundSinceYield++;
+
+              if (foundSinceYield >= SCAN_YIELD_EVERY) {
+                foundSinceYield = 0;
+                indexedCountEl.textContent = state.library.length.toLocaleString();
+                modalIndexedCountEl.textContent = state.library.length.toLocaleString();
+                await yieldToUI();
+              }
+            }
+          }
+        }
+
+        try {
+          await walk(dirHandle, `${folderName}/`);
+        } catch (err) {
+          setStatus(`Error scanning "${folderName}": ${err.message}`, "warn");
+        } finally {
+          state.isScanning = false;
+          updateLibraryStats();
+          if (folderRecord.count > 0) {
+            setStatus(`Indexed ${folderRecord.count.toLocaleString()} audio files from "${folderName}".`, "ok");
+            // Auto-populate empty lanes on first load for immediate gratification
+            autoPopulateEmptyLanes();
+          } else {
+            setStatus(`No .wav/.mp3/.ogg/.flac files found in "${folderName}".`, "warn");
+          }
+        }
+      }
+
+      async function addFolderFromFileList(fileList) {
+        if (!fileList || fileList.length === 0) return;
+        const firstRel = fileList[0].webkitRelativePath || "Selected Folder/";
+        const rootName = firstRel.split("/")[0] || "Selected Folder";
+
+        const folderId = state.nextFolderId++;
+        const folderRecord = {
+          id: folderId,
+          name: rootName,
+          source: "input",
+          count: 0,
+        };
+        state.folders.push(folderRecord);
+        state.isScanning = true;
+        updateLibraryStats();
+        setStatus(`Indexing "${rootName}"…`, "accent");
+
+        let foundSinceYield = 0;
+        let sampleCounter = 0;
+
+        for (let i = 0; i < fileList.length; i++) {
+          const file = fileList[i];
+          if (!SUPPORTED_EXT_RE.test(file.name)) continue;
+          const relPath = file.webkitRelativePath || `${rootName}/${file.name}`;
+          const lastSlash = relPath.lastIndexOf("/");
+          const dirPath = lastSlash > 0 ? relPath.slice(0, lastSlash) : rootName;
+
+          state.library.push({
+            id: `${folderId}:${sampleCounter++}`,
+            folderId,
+            folderName: rootName,
+            name: file.name,
+            dirPath,
+            relPath,
+            getFile: async () => file,
+          });
+          folderRecord.count++;
+          foundSinceYield++;
+
+          if (foundSinceYield >= SCAN_YIELD_EVERY) {
+            foundSinceYield = 0;
+            indexedCountEl.textContent = state.library.length.toLocaleString();
+            modalIndexedCountEl.textContent = state.library.length.toLocaleString();
+            await yieldToUI();
+          }
+        }
+
+        state.isScanning = false;
+        fallbackDirInput.value = "";
+        updateLibraryStats();
+
+        if (folderRecord.count > 0) {
+          setStatus(`Indexed ${folderRecord.count.toLocaleString()} audio files from "${rootName}".`, "ok");
+          autoPopulateEmptyLanes();
+        } else {
+          setStatus(`No .wav/.mp3/.ogg/.flac files found in "${rootName}".`, "warn");
+        }
+      }
+
+      function autoPopulateEmptyLanes() {
+        const allEmpty = state.lanes.every((l) => !l.sample);
+        if (!allEmpty || state.library.length === 0) return;
+        for (const lane of state.lanes) {
+          if (lane.enabled && !lane.locked) {
+            const pick = randomSample();
+            if (pick) loadSampleIntoLane(lane.index, pick);
+          }
+        }
+      }
+
+      /* =======================================================================
+         MODAL & GLOBAL CONTROL WIRING
+         ======================================================================= */
+      function openFolderModal() {
+        folderModal.classList.add("is-open");
+        renderFolderList();
+      }
+
+      function closeFolderModal() {
+        folderModal.classList.remove("is-open");
+      }
+
+      btnManageFolders.addEventListener("click", openFolderModal);
+      btnCloseModal.addEventListener("click", closeFolderModal);
+      btnModalDone.addEventListener("click", closeFolderModal);
+      folderModal.addEventListener("click", (e) => {
+        if (e.target === folderModal) closeFolderModal();
+      });
+
+      btnAddFolderFS.addEventListener("click", addFolderWithFSAPI);
+      btnAddFolderFallback.addEventListener("click", () => fallbackDirInput.click());
+      fallbackDirInput.addEventListener("change", (e) => addFolderFromFileList(e.target.files));
+      btnClearFolders.addEventListener("click", clearAllFolders);
+
+      btnSpin.addEventListener("click", () => spin());
+
+      // Preview Mode Selector
+      btnModeMono.addEventListener("click", () => {
+        state.previewMode = "mono";
+        btnModeMono.classList.add("active");
+        btnModePoly.classList.remove("active");
+        setStatus("Preview Mode: Monophonic (Tape Scrubber).");
+      });
+
+      btnModePoly.addEventListener("click", () => {
+        state.previewMode = "poly";
+        btnModePoly.classList.add("active");
+        btnModeMono.classList.remove("active");
+        setStatus("Preview Mode: Polyphonic (overlapping previews).");
+      });
+
+      // Hover Audition toggle
+      btnHoverToggle.addEventListener("click", () => {
+        state.hoverEnabled = !state.hoverEnabled;
+        btnHoverToggle.classList.toggle("is-on", state.hoverEnabled);
+        btnHoverToggle.textContent = `Hover Audition: ${state.hoverEnabled ? "ON" : "OFF"}`;
+        setStatus(`Hover-to-audition ${state.hoverEnabled ? "enabled" : "paused"}.`);
+      });
+
+      // Slot Machine Crash toggle
+      btnCrashToggle.addEventListener("click", () => {
+        state.crashEnabled = !state.crashEnabled;
+        btnCrashToggle.classList.toggle("is-on-amber", state.crashEnabled);
+        btnCrashToggle.textContent = `Crash: ${state.crashEnabled ? "ON" : "OFF"}`;
+        setStatus(`Slot Machine Crash ${state.crashEnabled ? "ON" : "OFF"}.`);
+      });
+
+      // Fire All
+      btnPlayAll.addEventListener("click", async () => {
+        await audio.resumeIfNeeded();
+        let count = 0;
+        for (const lane of state.lanes) {
+          if (lane.enabled && !lane.muted && lane.sample && !lane.error) {
+            if (audio.playLane(lane.index, { forcePoly: true })) count++;
+          }
+        }
+        setStatus(count > 0 ? `Fired ${count} lane${count === 1 ? "" : "s"}.` : "No playable lanes loaded.");
+      });
+
+      // Stop All
+      btnStopAll.addEventListener("click", () => {
+        audio.stopAll();
+        setStatus("All playback stopped.");
+      });
+
+      // Unlock All
+      btnUnlockAll.addEventListener("click", () => {
+        for (const lane of state.lanes) {
+          lane.locked = false;
+        }
+        renderAllLanes();
+        setStatus("All lanes unlocked.");
+      });
+
+      // Unlock Web Audio gracefully on first user interaction
+      const unlockOnce = () => {
+        audio.resumeIfNeeded();
+        window.removeEventListener("pointerdown", unlockOnce);
+        window.removeEventListener("keydown", unlockOnce);
+      };
+      window.addEventListener("pointerdown", unlockOnce, { passive: true });
+      window.addEventListener("keydown", unlockOnce, { passive: true });
+
+      // Keyboard shortcuts
+      window.addEventListener("keydown", (e) => {
+        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) {
+          if (e.key === "Escape") {
+            audio.stopAll();
+            setStatus("All playback stopped.");
+          }
+          return;
+        }
+        if (folderModal.classList.contains("is-open")) {
+          if (e.key === "Escape") closeFolderModal();
+          return;
+        }
+        if (e.code === "Space") {
+          e.preventDefault();
+          spin();
+        } else if (e.key === "Escape") {
+          audio.stopAll();
+          setStatus("All playback stopped.");
+        }
+      });
+
+      // Check API availability hint
+      if (!window.showDirectoryPicker) {
+        btnAddFolderFS.title = "Not supported in this browser; clicking opens fallback directory input.";
+      }
+
+      /* =======================================================================
+         INITIALIZE
+         ======================================================================= */
+      buildLanes();
+      updateLibraryStats();
+    })();
+  </script>
+</body>
+</html>
