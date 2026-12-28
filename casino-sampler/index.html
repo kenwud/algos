@@ -645,6 +645,41 @@
       display: block;
       width: 100%;
       height: 100%;
+      touch-action: none;
+    }
+
+    .wave-frame.is-dragging-trim {
+      cursor: ns-resize !important;
+      border-color: var(--accent-cyan);
+    }
+
+    .trim-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .trim-readout {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-muted);
+      background: #090c12;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 2px 5px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .trim-readout.is-trimmed {
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .trim-bar .btn-trim {
+      padding: 2px 6px;
+      font-size: 8.5px;
     }
 
     /* Controls Column (stacked vertically inside each reel) */
@@ -1497,6 +1532,8 @@
           normEnabled: true,   // per-lane peak normalization toggle
           maxPeak: 0,          // decoded PCM max abs peak (0..1)
           normGain: 1.0,       // computed normalization multiplier (<= 10)
+          trimStart: 0,        // 0..1 normalized start offset
+          trimEnd: 1,          // 0..1 normalized end offset
           sample: null,        // SampleEntry | null
           error: null,         // string | null
           peaks: null,         // Float32Array | null
@@ -1519,7 +1556,10 @@
           this.bufferCache = new Map(); // laneIndex -> { sampleId, buffer }
           this.activeVoices = new Map(); // laneIndex -> Set<Voice>
           this.laneGains = new Map(); // laneIndex -> GainNode
-          this.retrigTimers = new Map(); // laneIndex -> intervalId
+          this.masterCycleStartTime = null; // shared audioCtx.currentTime phase anchor
+          this.retrigArmed = new Set(); // lanes currently running on the shared Master clock
+          this.retrigNextTime = new Map(); // laneIndex -> next scheduled audioCtx timestamp
+          this.schedulerTimer = null; // single lightweight lookahead scheduler
           this.rafId = null;
           this.onStateChange = null;
         }
@@ -1602,23 +1642,218 @@
           }
           if (!latest || !latest.buffer || latest.buffer.duration <= 0) return null;
           const elapsedSec = Math.max(0, this.ctx.currentTime - latest.startCtxTime);
-          const posSec = elapsedSec * latest.rate;
-          if (latest.loop) {
-            return (posSec % latest.buffer.duration) / latest.buffer.duration;
+          const playedSec = elapsedSec * latest.rate;
+          const startSec = latest.startSec ?? 0;
+          const endSec = latest.endSec ?? latest.buffer.duration;
+          const trimDur = Math.max(0.001, endSec - startSec);
+          const posSec = latest.loop
+            ? startSec + (playedSec % trimDur)
+            : Math.min(endSec, startSec + playedSec);
+          return Math.max(0, Math.min(1, posSec / latest.buffer.duration));
+        }
+
+        updateLaneTrim(laneIndex, trimStart, trimEnd) {
+          const set = this.activeVoices.get(laneIndex);
+          if (!set) return;
+          for (const voice of set) {
+            if (!voice.buffer || voice.buffer.duration <= 0) continue;
+            const startSec = voice.buffer.duration * trimStart;
+            const endSec = voice.buffer.duration * trimEnd;
+            voice.startSec = startSec;
+            voice.endSec = endSec;
+            if (voice.loop) {
+              try {
+                voice.source.loopStart = startSec;
+                voice.source.loopEnd = endSec;
+              } catch (_) {}
+            }
           }
-          return Math.min(1, posSec / latest.buffer.duration);
+        }
+
+        _getMasterEffectiveDuration() {
+          const masterIdx = getSyncMasterIndex();
+          if (masterIdx === null) return 0;
+          const master = state.lanes[masterIdx];
+          if (!master) return 0;
+          const masterRate = Math.pow(2, master.pitch / 12);
+          const dur = getLaneTrimmedDuration(master) / masterRate;
+          return dur > 0 ? dur : 0;
+        }
+
+        _getNextSubdivisionTime(intervalSec, now) {
+          if (this.masterCycleStartTime === null) {
+            this.masterCycleStartTime = now;
+          }
+          const elapsed = Math.max(0, now - this.masterCycleStartTime);
+          // Snap strictly to the Master's elapsed phase without resetting masterCycleStartTime
+          const phase = elapsed % Math.max(intervalSec, 0.001);
+          const remaining = intervalSec - phase;
+          return now + (remaining < 0.002 ? intervalSec : remaining);
+        }
+
+        armRetrig(laneIndex, anchorNow = null) {
+          if (!isLaneTrigSynced(laneIndex)) return;
+          const ctx = this.ensureContext();
+          const now = anchorNow !== null ? anchorNow : ctx.currentTime;
+          if (this.masterCycleStartTime === null) {
+            this.masterCycleStartTime = now;
+          }
+          const masterDur = this._getMasterEffectiveDuration();
+          if (masterDur <= 0) return;
+          const lane = state.lanes[laneIndex];
+          const intervalSec = Math.max(0.03, masterDur / lane.trigHits);
+          this.retrigArmed.add(laneIndex);
+          // Next hit after the downbeat aligns to the shared Master phase clock
+          this.retrigNextTime.set(laneIndex, this._getNextSubdivisionTime(intervalSec, now));
+          this._ensureScheduler();
+        }
+
+        recalcLaneSchedule(laneIndex) {
+          if (!this.retrigArmed.has(laneIndex) || !this.ctx) return;
+          if (!isLaneTrigSynced(laneIndex)) {
+            this.disarmRetrig(laneIndex);
+            return;
+          }
+          const masterDur = this._getMasterEffectiveDuration();
+          if (masterDur <= 0) {
+            this.disarmRetrig(laneIndex);
+            return;
+          }
+          const lane = state.lanes[laneIndex];
+          const intervalSec = Math.max(0.03, masterDur / lane.trigHits);
+          const now = this.ctx.currentTime;
+          // Recalculate next upcoming subdivision strictly from masterCycleStartTime
+          const masterElapsed = ((now - (this.masterCycleStartTime ?? now)) % masterDur + masterDur) % masterDur;
+          const nextInMaster = Math.ceil((masterElapsed + 0.002) / intervalSec) * intervalSec;
+          const delta = nextInMaster - masterElapsed;
+          this.retrigNextTime.set(laneIndex, now + delta);
+        }
+
+        disarmRetrig(laneIndex) {
+          this.retrigArmed.delete(laneIndex);
+          this.retrigNextTime.delete(laneIndex);
+          if (this.retrigArmed.size === 0 && this.schedulerTimer !== null) {
+            clearInterval(this.schedulerTimer);
+            this.schedulerTimer = null;
+          }
         }
 
         clearRetrig(laneIndex) {
-          const timerId = this.retrigTimers.get(laneIndex);
-          if (timerId !== undefined) {
-            clearInterval(timerId);
-            this.retrigTimers.delete(laneIndex);
+          this.disarmRetrig(laneIndex);
+        }
+
+        _ensureScheduler() {
+          if (this.schedulerTimer !== null) return;
+          const LOOKAHEAD_SEC = 0.08;
+          this.schedulerTimer = setInterval(() => {
+            if (!this.ctx || this.retrigArmed.size === 0) {
+              if (this.schedulerTimer !== null) {
+                clearInterval(this.schedulerTimer);
+                this.schedulerTimer = null;
+              }
+              return;
+            }
+            const now = this.ctx.currentTime;
+            const masterDur = this._getMasterEffectiveDuration();
+            if (masterDur <= 0) {
+              for (const idx of Array.from(this.retrigArmed)) {
+                this.disarmRetrig(idx);
+              }
+              return;
+            }
+            if (this.masterCycleStartTime === null) {
+              this.masterCycleStartTime = now;
+            }
+            for (const laneIndex of Array.from(this.retrigArmed)) {
+              const lane = state.lanes[laneIndex];
+              if (!isLaneTrigSynced(laneIndex) || !lane || !lane.enabled || lane.muted || !lane.sample) {
+                this.disarmRetrig(laneIndex);
+                continue;
+              }
+              const intervalSec = Math.max(0.03, masterDur / lane.trigHits);
+              let nextTime = this.retrigNextTime.get(laneIndex);
+              if (nextTime === undefined || nextTime < now - intervalSec) {
+                nextTime = this._getNextSubdivisionTime(intervalSec, now);
+              }
+              while (nextTime <= now + LOOKAHEAD_SEC) {
+                if (nextTime >= now - 0.015) {
+                  this._triggerOneShotAt(laneIndex, Math.max(now, nextTime));
+                }
+                nextTime += intervalSec;
+              }
+              this.retrigNextTime.set(laneIndex, nextTime);
+            }
+          }, 25);
+        }
+
+        _triggerOneShotAt(laneIndex, when) {
+          const lane = state.lanes[laneIndex];
+          if (!lane || !lane.enabled || lane.muted || !lane.sample) return false;
+          const buffer = this.getCachedBuffer(laneIndex, lane.sample.id);
+          if (!buffer) return false;
+
+          const ctx = this.ensureContext();
+          // Fade out overlapping prior hit on this lane softly right at the scheduled hit time
+          const prev = this.activeVoices.get(laneIndex);
+          if (prev && prev.size > 0) {
+            for (const v of Array.from(prev)) {
+              this._fadeOutAndStop(v, when);
+            }
+            prev.clear();
           }
+
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          const rate = Math.pow(2, lane.pitch / 12);
+          source.playbackRate.value = rate;
+          source.loop = false;
+
+          const startSec = Math.max(0, Math.min(buffer.duration, buffer.duration * lane.trimStart));
+          const endSec = Math.max(startSec + 0.001, Math.min(buffer.duration, buffer.duration * lane.trimEnd));
+          const trimDur = Math.max(0.001, endSec - startSec);
+
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, when);
+          gain.gain.linearRampToValueAtTime(1.0, when + 0.003);
+
+          source.connect(gain);
+          gain.connect(this.getOrCreateLaneGain(laneIndex));
+
+          const voice = {
+            source,
+            gain,
+            buffer,
+            rate,
+            loop: false,
+            startSec,
+            endSec,
+            startCtxTime: when,
+            stopping: false,
+          };
+
+          if (!this.activeVoices.has(laneIndex)) {
+            this.activeVoices.set(laneIndex, new Set());
+          }
+          const voiceSet = this.activeVoices.get(laneIndex);
+          voiceSet.add(voice);
+
+          source.onended = () => {
+            voiceSet.delete(voice);
+            try { source.disconnect(); } catch (_) {}
+            try { gain.disconnect(); } catch (_) {}
+            if (voiceSet.size === 0 && !this.retrigArmed.has(laneIndex)) {
+              this._notifyPlayState(laneIndex, false);
+            }
+          };
+
+          source.start(when, startSec, trimDur);
+          this._notifyPlayState(laneIndex, true);
+          this._ensurePlayheadLoop();
+          return true;
         }
 
         stopLane(laneIndex) {
-          this.clearRetrig(laneIndex);
+          this.disarmRetrig(laneIndex);
           const set = this.activeVoices.get(laneIndex);
           if (!set || set.size === 0) return;
           const now = this.ctx ? this.ctx.currentTime : 0;
@@ -1630,9 +1865,10 @@
         }
 
         stopAll() {
-          for (const laneIndex of Array.from(this.retrigTimers.keys())) {
-            this.clearRetrig(laneIndex);
+          for (const laneIndex of Array.from(this.retrigArmed)) {
+            this.disarmRetrig(laneIndex);
           }
+          this.masterCycleStartTime = null;
           for (const laneIndex of Array.from(this.activeVoices.keys())) {
             this.stopLane(laneIndex);
           }
@@ -1714,33 +1950,47 @@
           if (!buffer) return false;
 
           const ctx = this.ensureContext();
-          const mode = opts.forcePoly ? "poly" : state.previewMode;
+          const now = opts.startTime !== undefined ? opts.startTime : ctx.currentTime;
+          const isManual = Boolean(opts.isManualAudition);
           const isTrig = isLaneTrigSynced(laneIndex);
-          if (mode === "mono" && !opts.isRetrigTick) {
+          const mode = opts.forcePoly ? "poly" : state.previewMode;
+
+          // Decouple manual audition (1-6 / clicking waveform) from background Master-synced retrigger schedule
+          if (isManual && isTrig && this.retrigArmed.has(laneIndex)) {
+            return this._triggerOneShotAt(laneIndex, ctx.currentTime);
+          }
+
+          if (mode === "mono") {
             this.stopAll();
-          } else if (opts.retriggerSameLane !== false && !opts.isRetrigTick) {
+          } else if (opts.retriggerSameLane !== false) {
             // Keep poly overlapping clean across lanes; retrigger cleanly within the same lane
             this.stopLane(laneIndex);
-          } else if (opts.isRetrigTick) {
-            // Fade out prior hit softly if it overlaps the next retrigger step
-            const prev = this.activeVoices.get(laneIndex);
-            if (prev && prev.size > 0) {
-              const nowStop = ctx.currentTime;
-              for (const v of Array.from(prev)) {
-                this._fadeOutAndStop(v, nowStop);
-              }
-              prev.clear();
-            }
+          }
+
+          // Anchor the single shared Master phase clock when the Master lane starts (unless manual audition while already synced)
+          const masterIdx = getSyncMasterIndex();
+          if (state.durationSync && masterIdx === laneIndex && !isManual) {
+            this.masterCycleStartTime = now;
+          } else if (state.durationSync && this.masterCycleStartTime === null && !isManual) {
+            this.masterCycleStartTime = now;
           }
 
           const source = ctx.createBufferSource();
           source.buffer = buffer;
           const rate = getEffectivePlaybackRate(laneIndex);
           source.playbackRate.value = rate;
-          source.loop = isTrig ? false : lane.loop;
+
+          const startSec = Math.max(0, Math.min(buffer.duration, buffer.duration * lane.trimStart));
+          const endSec = Math.max(startSec + 0.001, Math.min(buffer.duration, buffer.duration * lane.trimEnd));
+          const trimDur = Math.max(0.001, endSec - startSec);
+          const isLooping = isTrig ? false : lane.loop;
+          source.loop = isLooping;
+          if (isLooping) {
+            source.loopStart = startSec;
+            source.loopEnd = endSec;
+          }
 
           const gain = ctx.createGain();
-          const now = ctx.currentTime;
           gain.gain.setValueAtTime(0.0001, now);
           gain.gain.linearRampToValueAtTime(1.0, now + 0.003);
 
@@ -1752,7 +2002,9 @@
             gain,
             buffer,
             rate,
-            loop: lane.loop,
+            loop: isLooping,
+            startSec,
+            endSec,
             startCtxTime: now,
             stopping: false,
           };
@@ -1767,41 +2019,24 @@
             voiceSet.delete(voice);
             try { source.disconnect(); } catch (_) {}
             try { gain.disconnect(); } catch (_) {}
-            if (voiceSet.size === 0) {
+            if (voiceSet.size === 0 && !this.retrigArmed.has(laneIndex)) {
               this._notifyPlayState(laneIndex, false);
             }
           };
 
-          source.start(now);
+          if (isLooping) {
+            source.start(now, startSec);
+          } else {
+            source.start(now, startSec, trimDur);
+          }
           this._notifyPlayState(laneIndex, true);
           this._ensurePlayheadLoop();
 
-          // Schedule evenly-spaced retrigger hits when in synced TRIG mode
-          if (isTrig && !opts.isRetrigTick) {
-            this.startRetrigTimer(laneIndex);
+          // Arm on the shared Master phase clock (skip for decoupled manual one-shots)
+          if (isTrig && !isManual) {
+            this.armRetrig(laneIndex, now);
           }
           return true;
-        }
-
-        startRetrigTimer(laneIndex) {
-          this.clearRetrig(laneIndex);
-          if (!isLaneTrigSynced(laneIndex)) return;
-          const lane = state.lanes[laneIndex];
-          const masterIdx = getSyncMasterIndex();
-          if (masterIdx === null) return;
-          const master = state.lanes[masterIdx];
-          const masterRate = Math.pow(2, master.pitch / 12);
-          const masterEffectiveDuration = master.duration / masterRate;
-          if (masterEffectiveDuration <= 0) return;
-          const intervalMs = Math.max(30, (masterEffectiveDuration / lane.trigHits) * 1000);
-          const timerId = setInterval(() => {
-            if (!isLaneTrigSynced(laneIndex) || lane.muted || !lane.enabled || !lane.sample) {
-              this.clearRetrig(laneIndex);
-              return;
-            }
-            this.playLane(laneIndex, { forcePoly: true, isRetrigTick: true });
-          }, intervalMs);
-          this.retrigTimers.set(laneIndex, timerId);
         }
 
         _notifyPlayState(laneIndex, playing) {
@@ -1934,6 +2169,48 @@
         return maxPeak > 0.0001 ? Math.min(0.98 / maxPeak, 10) : 1.0;
       }
 
+      function getLaneTrimmedDuration(lane) {
+        if (!lane || lane.duration <= 0) return 0;
+        const span = Math.max(0.005, lane.trimEnd - lane.trimStart);
+        return lane.duration * span;
+      }
+
+      function autoTrimSilence(audioBuffer, threshold = 0.015, padSec = 0.0015) {
+        const channels = audioBuffer.numberOfChannels;
+        const length = audioBuffer.length;
+        if (length === 0) return { trimStart: 0, trimEnd: 1 };
+
+        let first = length;
+        let last = -1;
+        for (let c = 0; c < channels; c++) {
+          const data = audioBuffer.getChannelData(c);
+          for (let s = 0; s < first; s++) {
+            if (Math.abs(data[s]) > threshold) {
+              first = s;
+              break;
+            }
+          }
+          for (let s = length - 1; s > last; s--) {
+            if (Math.abs(data[s]) > threshold) {
+              last = s;
+              break;
+            }
+          }
+        }
+        if (last < first) {
+          return { trimStart: 0, trimEnd: 1 };
+        }
+        const padSamples = Math.round(padSec * audioBuffer.sampleRate);
+        const startSample = Math.max(0, first - padSamples);
+        const endSample = Math.min(length, last + padSamples + 1);
+        let trimStart = startSample / length;
+        let trimEnd = endSample / length;
+        if (trimEnd - trimStart < 0.005) {
+          trimEnd = Math.min(1, trimStart + 0.005);
+        }
+        return { trimStart, trimEnd };
+      }
+
       function getEffectiveLaneGain(lane) {
         return lane.volume * (lane.normEnabled ? lane.normGain : 1.0);
       }
@@ -1941,19 +2218,19 @@
       function getSyncMasterIndex() {
         if (state.syncMasterLane !== null) {
           const m = state.lanes[state.syncMasterLane];
-          if (m && m.enabled && m.loop && m.duration > 0) {
+          if (m && m.enabled && m.loop && getLaneTrimmedDuration(m) > 0) {
             return m.index;
           }
         }
         // Default: first locked, enabled, looped lane with duration
         for (const lane of state.lanes) {
-          if (lane.enabled && lane.locked && lane.loop && lane.duration > 0) {
+          if (lane.enabled && lane.locked && lane.loop && getLaneTrimmedDuration(lane) > 0) {
             return lane.index;
           }
         }
         // Fallback: first enabled, looped lane with duration
         for (const lane of state.lanes) {
-          if (lane.enabled && lane.loop && lane.duration > 0) {
+          if (lane.enabled && lane.loop && getLaneTrimmedDuration(lane) > 0) {
             return lane.index;
           }
         }
@@ -1963,7 +2240,7 @@
       function isLaneSyncedFollower(laneIndex) {
         if (!state.durationSync) return false;
         const lane = state.lanes[laneIndex];
-        if (!lane || !lane.enabled || !lane.loop || lane.duration <= 0) return false;
+        if (!lane || !lane.enabled || !lane.loop || getLaneTrimmedDuration(lane) <= 0) return false;
         const masterIdx = getSyncMasterIndex();
         return masterIdx !== null && masterIdx !== laneIndex;
       }
@@ -1984,9 +2261,9 @@
         const masterIdx = getSyncMasterIndex();
         const master = state.lanes[masterIdx];
         const masterRate = Math.pow(2, master.pitch / 12);
-        const masterEffectiveDuration = master.duration / masterRate;
+        const masterEffectiveDuration = getLaneTrimmedDuration(master) / masterRate;
         if (masterEffectiveDuration <= 0) return manualRate;
-        const rawRate = lane.duration / (masterEffectiveDuration * lane.syncMult);
+        const rawRate = getLaneTrimmedDuration(lane) / (masterEffectiveDuration * lane.syncMult);
         return Math.max(0.05, Math.min(16, rawRate));
       }
 
@@ -1994,12 +2271,13 @@
         for (let i = 0; i < LANE_COUNT; i++) {
           audio.updateLaneRate(i, getEffectivePlaybackRate(i));
           if (isLaneTrigSynced(i)) {
-            if (audio.retrigTimers.has(i) || audio.isLanePlaying(i)) {
+            if (audio.retrigArmed.has(i)) {
               audio.updateLaneLoop(i, false);
-              audio.startRetrigTimer(i);
+              // Recalculate next upcoming subdivision strictly from masterCycleStartTime without resetting clock
+              audio.recalcLaneSchedule(i);
             }
           } else {
-            audio.clearRetrig(i);
+            audio.disarmRetrig(i);
             if (audio.isLanePlaying(i)) {
               audio.updateLaneLoop(i, state.lanes[i].loop);
             }
@@ -2019,7 +2297,7 @@
           return;
         }
         audio.resumeIfNeeded().then(() => {
-          const ok = audio.playLane(i);
+          const ok = audio.playLane(i, { isManualAudition: true });
           if (!ok && lane.error) {
             setStatus(`Lane 0${i + 1}: ${lane.error}`, "warn");
           }
@@ -2118,8 +2396,12 @@
                 </div>
 
                 <div class="lane-wave-col">
-                  <div class="wave-frame" data-action="audition" title="Click to audition sample">
+                  <div class="wave-frame" data-action="audition" title="Click to audition. Drag top/bottom cyan bars to trim start/end.">
                     <canvas></canvas>
+                  </div>
+                  <div class="trim-bar">
+                    <button type="button" class="trim-readout" data-action="trim-reset" title="Trim window (click or double-click to reset to 0%–100%)">0–100%</button>
+                    <button type="button" class="ctrl-btn btn-trim" data-action="auto-trim" title="Auto-trim leading and trailing silence (threshold 0.015, ~1.5ms pad)">✂ TRIM</button>
                   </div>
                 </div>
               </div>
@@ -2177,6 +2459,8 @@
             metaFmt: row.querySelector(".meta-fmt"),
             waveFrame: row.querySelector(".wave-frame"),
             canvas: row.querySelector("canvas"),
+            trimReadout: row.querySelector('[data-action="trim-reset"]'),
+            btnAutoTrim: row.querySelector('[data-action="auto-trim"]'),
             btnReroll: row.querySelector('[data-action="reroll"]'),
             btnLock: row.querySelector('[data-action="lock"]'),
             btnMute: row.querySelector('[data-action="mute"]'),
@@ -2228,9 +2512,111 @@
           });
         });
 
-        // Click file info or waveform to audition manually
+        // Click file info to audition manually; waveFrame supports drag-to-trim + click-to-audition
         refs.infoCol.addEventListener("click", () => triggerLaneAudition(i));
-        refs.waveFrame.addEventListener("click", () => triggerLaneAudition(i));
+
+        let dragTrimHandle = null; // 'start' | 'end' | null
+        let suppressNextWaveClick = false;
+        const HANDLE_HIT_PX = 12;
+
+        refs.waveFrame.addEventListener("pointerdown", (e) => {
+          const lane = state.lanes[i];
+          if (!lane.sample || lane.duration <= 0) return;
+          const rect = refs.waveFrame.getBoundingClientRect();
+          const y = e.clientY - rect.top;
+          const startY = lane.trimStart * rect.height;
+          const endY = lane.trimEnd * rect.height;
+          const distStart = Math.abs(y - startY);
+          const distEnd = Math.abs(y - endY);
+
+          if (distStart <= HANDLE_HIT_PX || distEnd <= HANDLE_HIT_PX) {
+            e.preventDefault();
+            e.stopPropagation();
+            dragTrimHandle = distStart <= distEnd ? "start" : "end";
+            suppressNextWaveClick = true;
+            refs.waveFrame.classList.add("is-dragging-trim");
+            try { refs.waveFrame.setPointerCapture(e.pointerId); } catch (_) {}
+          }
+        });
+
+        refs.waveFrame.addEventListener("pointermove", (e) => {
+          const lane = state.lanes[i];
+          if (!lane.sample || lane.duration <= 0) return;
+          const rect = refs.waveFrame.getBoundingClientRect();
+          const y = e.clientY - rect.top;
+
+          if (!dragTrimHandle) {
+            const startY = lane.trimStart * rect.height;
+            const endY = lane.trimEnd * rect.height;
+            const near = Math.abs(y - startY) <= HANDLE_HIT_PX || Math.abs(y - endY) <= HANDLE_HIT_PX;
+            refs.waveFrame.style.cursor = near ? "ns-resize" : "pointer";
+            return;
+          }
+
+          const norm = Math.max(0, Math.min(1, y / rect.height));
+          if (dragTrimHandle === "start") {
+            lane.trimStart = Math.min(norm, lane.trimEnd - 0.01);
+          } else {
+            lane.trimEnd = Math.max(norm, lane.trimStart + 0.01);
+          }
+          audio.updateLaneTrim(i, lane.trimStart, lane.trimEnd);
+          applyAllSyncRates();
+          updateTrimUI(i);
+          drawLaneWaveform(i);
+        });
+
+        const endTrimDrag = (e) => {
+          if (!dragTrimHandle) return;
+          dragTrimHandle = null;
+          refs.waveFrame.classList.remove("is-dragging-trim");
+          try { refs.waveFrame.releasePointerCapture(e.pointerId); } catch (_) {}
+        };
+        refs.waveFrame.addEventListener("pointerup", endTrimDrag);
+        refs.waveFrame.addEventListener("pointercancel", endTrimDrag);
+
+        refs.waveFrame.addEventListener("click", () => {
+          if (suppressNextWaveClick) {
+            suppressNextWaveClick = false;
+            return;
+          }
+          triggerLaneAudition(i);
+        });
+
+        // Double-click waveform handle area or click/dblclick trim readout resets trim to 0–100%
+        const resetTrim = () => {
+          const lane = state.lanes[i];
+          if (lane.trimStart === 0 && lane.trimEnd === 1) return;
+          lane.trimStart = 0;
+          lane.trimEnd = 1;
+          audio.updateLaneTrim(i, 0, 1);
+          applyAllSyncRates();
+          renderLane(i);
+          setStatus(`Lane 0${i + 1} trim reset to 0–100%.`);
+        };
+        refs.waveFrame.addEventListener("dblclick", resetTrim);
+        refs.trimReadout.addEventListener("click", resetTrim);
+        refs.trimReadout.addEventListener("dblclick", resetTrim);
+
+        // Auto-Trim Silence button
+        refs.btnAutoTrim.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          if (!lane.sample) return;
+          const buf = audio.getCachedBuffer(i, lane.sample.id);
+          if (!buf) {
+            setStatus(`Lane 0${i + 1} audio buffer not loaded yet.`, "warn");
+            return;
+          }
+          const { trimStart, trimEnd } = autoTrimSilence(buf, 0.015, 0.0015);
+          lane.trimStart = trimStart;
+          lane.trimEnd = trimEnd;
+          audio.updateLaneTrim(i, trimStart, trimEnd);
+          applyAllSyncRates();
+          renderLane(i);
+          setStatus(
+            `Lane 0${i + 1} auto-trimmed: ${Math.round(trimStart * 100)}%–${Math.round(trimEnd * 100)}% (${formatDuration(getLaneTrimmedDuration(lane))}).`,
+            "ok"
+          );
+        });
 
         // Power toggle
         refs.btnPower.addEventListener("click", () => {
@@ -2522,6 +2908,24 @@
         refs.volBadge.classList.toggle("adjusted", pct !== 100);
       }
 
+      function updateTrimUI(i) {
+        const lane = state.lanes[i];
+        const refs = laneDOM[i];
+        const sPct = Math.round(lane.trimStart * 100);
+        const ePct = Math.round(lane.trimEnd * 100);
+        const isTrimmed = lane.trimStart > 0.001 || lane.trimEnd < 0.999;
+        refs.trimReadout.textContent = `${sPct}–${ePct}%`;
+        refs.trimReadout.classList.toggle("is-trimmed", isTrimmed);
+        refs.btnAutoTrim.disabled = !lane.sample || Boolean(lane.error);
+        if (lane.sample && lane.duration > 0) {
+          const tDur = getLaneTrimmedDuration(lane);
+          refs.metaDur.textContent = isTrimmed ? `${formatDuration(tDur)}*` : formatDuration(lane.duration);
+          refs.metaDur.title = isTrimmed
+            ? `Trimmed: ${formatDuration(tDur)} (raw: ${formatDuration(lane.duration)})`
+            : `Duration: ${formatDuration(lane.duration)}`;
+        }
+      }
+
       function renderLane(i) {
         const lane = state.lanes[i];
         const refs = laneDOM[i];
@@ -2576,6 +2980,7 @@
         updatePitchUI(i);
         updateSyncUI(i);
         updateVolumeUI(i);
+        updateTrimUI(i);
         drawLaneWaveform(i);
       }
 
@@ -2683,7 +3088,39 @@
         }
         ctx.stroke();
 
-        // Playhead line moving top-to-bottom
+        // Dimmed regions outside the trimmed window + crisp draggable trim bars
+        const startY = Math.round(lane.trimStart * height);
+        const endY = Math.round(lane.trimEnd * height);
+        const isTrimmed = lane.trimStart > 0.001 || lane.trimEnd < 0.999;
+
+        if (startY > 0) {
+          ctx.fillStyle = "rgba(4, 7, 13, 0.72)";
+          ctx.fillRect(0, 0, width, startY);
+        }
+        if (endY < height) {
+          ctx.fillStyle = "rgba(4, 7, 13, 0.72)";
+          ctx.fillRect(0, endY, width, height - endY);
+        }
+
+        // Start & End trim handle lines
+        ctx.strokeStyle = isTrimmed ? "#2de2ff" : "rgba(45, 226, 255, 0.55)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const sLine = Math.max(1, Math.min(height - 2, startY)) + 0.5;
+        const eLine = Math.max(2, Math.min(height - 1, endY)) - 0.5;
+        ctx.moveTo(0, sLine);
+        ctx.lineTo(width, sLine);
+        ctx.moveTo(0, eLine);
+        ctx.lineTo(width, eLine);
+        ctx.stroke();
+
+        // Small centered grip tabs on trim handles
+        ctx.fillStyle = "#2de2ff";
+        const tabW = 24;
+        ctx.fillRect(Math.round(midX - tabW / 2), Math.max(0, startY - 1), tabW, 3);
+        ctx.fillRect(Math.round(midX - tabW / 2), Math.min(height - 3, endY - 2), tabW, 3);
+
+        // Playhead line moving top-to-bottom within trimmed window
         const progress = audio.getLanePlayhead(i);
         if (progress !== null) {
           const py = Math.round(progress * height) + 0.5;
@@ -2714,6 +3151,8 @@
         lane.channels = 0;
         lane.maxPeak = 0;
         lane.normGain = 1.0;
+        lane.trimStart = 0;
+        lane.trimEnd = 1;
 
         if (!sample) {
           applyAllSyncRates();
@@ -2866,6 +3305,8 @@
           if (lane.loadToken !== res.token) continue;
 
           lane.sample = res.sample;
+          lane.trimStart = 0;
+          lane.trimEnd = 1;
           if (res.buffer) {
             audio.setCachedBuffer(res.laneIndex, res.sample.id, res.buffer);
             lane.peaks = extractPeaks(res.buffer, WAVEFORM_POINTS);
@@ -2895,12 +3336,16 @@
         setTimeout(() => leverControl.classList.remove("is-pulling"), 100);
         updateLibraryStats();
 
-        // Slot Machine Crash: fire all enabled, unmuted, unlocked lanes together
+        // Slot Machine Crash: fire all enabled, unmuted lanes (including LOCKed lanes) on the exact same audioCtx timestamp
         if (state.crashEnabled) {
+          const dropTime = audio.ensureContext().currentTime + 0.005;
+          if (state.durationSync) {
+            audio.masterCycleStartTime = dropTime;
+          }
           let fired = 0;
-          for (const lane of targets) {
+          for (const lane of state.lanes) {
             if (lane.enabled && !lane.muted && lane.sample && !lane.error) {
-              if (audio.playLane(lane.index, { forcePoly: true })) {
+              if (audio.playLane(lane.index, { forcePoly: true, startTime: dropTime })) {
                 fired++;
               }
             }
@@ -3212,7 +3657,7 @@
           const m = getSyncMasterIndex();
           setStatus(
             m !== null
-              ? `Duration Sync ON — master: Lane 0${m + 1} (${formatDuration(state.lanes[m].duration)}).`
+              ? `Duration Sync ON — master: Lane 0${m + 1} (${formatDuration(getLaneTrimmedDuration(state.lanes[m]))}).`
               : "Duration Sync ON — turn LOOP on for at least one loaded lane.",
             "ok"
           );
@@ -3234,13 +3679,17 @@
         setStatus(`Peak normalization ${state.autoNormDefault ? "ON" : "OFF"} for all lanes.`);
       });
 
-      // Fire All
+      // Fire All (tightly aligned on a single audioCtx timestamp)
       btnPlayAll.addEventListener("click", async () => {
         await audio.resumeIfNeeded();
+        const dropTime = audio.ensureContext().currentTime + 0.005;
+        if (state.durationSync) {
+          audio.masterCycleStartTime = dropTime;
+        }
         let count = 0;
         for (const lane of state.lanes) {
           if (lane.enabled && !lane.muted && lane.sample && !lane.error) {
-            if (audio.playLane(lane.index, { forcePoly: true })) count++;
+            if (audio.playLane(lane.index, { forcePoly: true, startTime: dropTime })) count++;
           }
         }
         setStatus(count > 0 ? `Fired ${count} lane${count === 1 ? "" : "s"}.` : "No playable lanes loaded.");
