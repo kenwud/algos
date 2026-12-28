@@ -1372,10 +1372,10 @@
       <div class="control-group">
         <span class="group-label">Preview Mode:</span>
         <div class="segmented" role="group" aria-label="Preview Mode Selector">
-          <button type="button" id="mode-mono" class="active" title="Monophonic (Tape Scrubber): entering a lane stops the previous sample first">
+          <button type="button" id="mode-mono" title="Monophonic (Tape Scrubber): entering a lane stops the previous sample first">
             Mono
           </button>
-          <button type="button" id="mode-poly" title="Polyphonic: sample previews overlap naturally">
+          <button type="button" id="mode-poly" class="active" title="Polyphonic: sample previews overlap naturally">
             Poly
           </button>
         </div>
@@ -1509,7 +1509,7 @@
       const state = {
         folders: [],         // Array<{ id, name, source: 'fs'|'input', count, handle? }>
         library: [],         // Array<SampleEntry>
-        previewMode: "mono", // 'mono' | 'poly'
+        previewMode: "poly", // 'mono' | 'poly'
         hoverEnabled: true,
         crashEnabled: true,
         durationSync: false,
