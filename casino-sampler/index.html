@@ -664,8 +664,13 @@
 
     .lane-sync-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 3px;
+    }
+
+    .lane-sync-grid .ctrl-btn {
+      padding: 4px 2px;
+      font-size: 8.5px;
     }
 
     .lane-util-grid {
@@ -732,6 +737,12 @@
       background: var(--accent-emerald-dim);
       border-color: var(--accent-emerald);
       color: var(--accent-emerald);
+    }
+
+    .ctrl-btn.is-trig {
+      background: var(--accent-gold-dim);
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
     }
 
     .ctrl-btn.is-copied {
@@ -1052,6 +1063,45 @@
       font-size: 10px;
     }
 
+    .app-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      padding: 4px 10px 2px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .app-footer a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      border-bottom: 1px dotted transparent;
+    }
+
+    .app-footer a:hover {
+      color: var(--accent-gold);
+      border-bottom-color: var(--accent-gold);
+    }
+
+    .app-footer a.footer-readme {
+      color: var(--accent-cyan);
+    }
+
+    .app-footer a.footer-readme:hover {
+      color: #7eeeff;
+      border-bottom-color: var(--accent-cyan);
+    }
+
     /* =========================================================================
        FOLDER MANAGER MODAL
        ========================================================================= */
@@ -1349,8 +1399,19 @@
     <!-- Footer status bar -->
     <footer class="status-bar">
       <div class="status-msg" id="status-msg">Add one or more local sample folders to begin spinning.</div>
-      <div class="status-shortcuts">SPACE: Spin · ESC: Stop All · Dbl-click Pitch/Vol: Reset</div>
+      <div class="status-shortcuts">SPACE: Spin · ESC: Stop All · 1-6: Trigger · Shift+1-6: On/Off · Dbl-click Pitch/Vol: Reset</div>
     </footer>
+
+    <!-- Copyright & Links -->
+    <div class="app-footer">
+      <span>© 2026 Ken Barber</span>
+      <nav class="footer-links" aria-label="Links">
+        <a href="https://www.youtube.com/@katiebarber407" target="_blank" rel="noopener">YouTube</a>
+        <a href="https://www.instagram.com/sprakleskatie" target="_blank" rel="noopener">Instagram</a>
+        <a href="mailto:clown134+casinosampler@gmail.com">Email</a>
+        <a class="footer-readme" href="https://github.com/kenwud/algos/tree/main/casino-sampler#readme" target="_blank" rel="noopener">HOW IT WORKS / README</a>
+      </nav>
+    </div>
   </div>
 
   <!-- Folder Manager Modal -->
@@ -1404,6 +1465,8 @@
       const SCRAMBLE_TICK_MS = 55;
       const SCAN_YIELD_EVERY = 200;
       const WAVEFORM_POINTS = 220;
+      const SYNC_MULTS = [0.25, 0.5, 1, 2, 4];
+      const TRIG_HITS = [1, 2, 4, 8, 16];
 
       /* =======================================================================
          APPLICATION STATE
@@ -1428,7 +1491,9 @@
           loop: false,
           pitch: 0,            // -12 .. +12 semitones
           volume: 1.0,         // 0.0 .. 1.0 gain multiplier
-          syncMult: 1,         // 0.5 | 1 | 2 duration multiplier
+          syncMult: 1,         // 0.25 | 0.5 | 1 | 2 | 4 duration multiplier
+          syncMode: "stretch", // 'stretch' | 'trig' (one-shot retrigger per master cycle)
+          trigHits: 4,         // 1 | 2 | 4 | 8 | 16 hits per master loop in 'trig' mode
           normEnabled: true,   // per-lane peak normalization toggle
           maxPeak: 0,          // decoded PCM max abs peak (0..1)
           normGain: 1.0,       // computed normalization multiplier (<= 10)
@@ -1454,6 +1519,7 @@
           this.bufferCache = new Map(); // laneIndex -> { sampleId, buffer }
           this.activeVoices = new Map(); // laneIndex -> Set<Voice>
           this.laneGains = new Map(); // laneIndex -> GainNode
+          this.retrigTimers = new Map(); // laneIndex -> intervalId
           this.rafId = null;
           this.onStateChange = null;
         }
@@ -1543,7 +1609,16 @@
           return Math.min(1, posSec / latest.buffer.duration);
         }
 
+        clearRetrig(laneIndex) {
+          const timerId = this.retrigTimers.get(laneIndex);
+          if (timerId !== undefined) {
+            clearInterval(timerId);
+            this.retrigTimers.delete(laneIndex);
+          }
+        }
+
         stopLane(laneIndex) {
+          this.clearRetrig(laneIndex);
           const set = this.activeVoices.get(laneIndex);
           if (!set || set.size === 0) return;
           const now = this.ctx ? this.ctx.currentTime : 0;
@@ -1555,6 +1630,9 @@
         }
 
         stopAll() {
+          for (const laneIndex of Array.from(this.retrigTimers.keys())) {
+            this.clearRetrig(laneIndex);
+          }
           for (const laneIndex of Array.from(this.activeVoices.keys())) {
             this.stopLane(laneIndex);
           }
@@ -1637,18 +1715,29 @@
 
           const ctx = this.ensureContext();
           const mode = opts.forcePoly ? "poly" : state.previewMode;
-          if (mode === "mono") {
+          const isTrig = isLaneTrigSynced(laneIndex);
+          if (mode === "mono" && !opts.isRetrigTick) {
             this.stopAll();
-          } else if (opts.retriggerSameLane !== false) {
+          } else if (opts.retriggerSameLane !== false && !opts.isRetrigTick) {
             // Keep poly overlapping clean across lanes; retrigger cleanly within the same lane
             this.stopLane(laneIndex);
+          } else if (opts.isRetrigTick) {
+            // Fade out prior hit softly if it overlaps the next retrigger step
+            const prev = this.activeVoices.get(laneIndex);
+            if (prev && prev.size > 0) {
+              const nowStop = ctx.currentTime;
+              for (const v of Array.from(prev)) {
+                this._fadeOutAndStop(v, nowStop);
+              }
+              prev.clear();
+            }
           }
 
           const source = ctx.createBufferSource();
           source.buffer = buffer;
           const rate = getEffectivePlaybackRate(laneIndex);
           source.playbackRate.value = rate;
-          source.loop = lane.loop;
+          source.loop = isTrig ? false : lane.loop;
 
           const gain = ctx.createGain();
           const now = ctx.currentTime;
@@ -1686,7 +1775,33 @@
           source.start(now);
           this._notifyPlayState(laneIndex, true);
           this._ensurePlayheadLoop();
+
+          // Schedule evenly-spaced retrigger hits when in synced TRIG mode
+          if (isTrig && !opts.isRetrigTick) {
+            this.startRetrigTimer(laneIndex);
+          }
           return true;
+        }
+
+        startRetrigTimer(laneIndex) {
+          this.clearRetrig(laneIndex);
+          if (!isLaneTrigSynced(laneIndex)) return;
+          const lane = state.lanes[laneIndex];
+          const masterIdx = getSyncMasterIndex();
+          if (masterIdx === null) return;
+          const master = state.lanes[masterIdx];
+          const masterRate = Math.pow(2, master.pitch / 12);
+          const masterEffectiveDuration = master.duration / masterRate;
+          if (masterEffectiveDuration <= 0) return;
+          const intervalMs = Math.max(30, (masterEffectiveDuration / lane.trigHits) * 1000);
+          const timerId = setInterval(() => {
+            if (!isLaneTrigSynced(laneIndex) || lane.muted || !lane.enabled || !lane.sample) {
+              this.clearRetrig(laneIndex);
+              return;
+            }
+            this.playLane(laneIndex, { forcePoly: true, isRetrigTick: true });
+          }, intervalMs);
+          this.retrigTimers.set(laneIndex, timerId);
         }
 
         _notifyPlayState(laneIndex, playing) {
@@ -1795,8 +1910,10 @@
       }
 
       function formatSyncMult(mult) {
+        if (mult === 0.25) return "¼×";
         if (mult === 0.5) return "½×";
         if (mult === 2) return "2×";
+        if (mult === 4) return "4×";
         return "1×";
       }
 
@@ -1851,11 +1968,19 @@
         return masterIdx !== null && masterIdx !== laneIndex;
       }
 
+      function isLaneStretchSynced(laneIndex) {
+        return isLaneSyncedFollower(laneIndex) && state.lanes[laneIndex].syncMode === "stretch";
+      }
+
+      function isLaneTrigSynced(laneIndex) {
+        return isLaneSyncedFollower(laneIndex) && state.lanes[laneIndex].syncMode === "trig";
+      }
+
       function getEffectivePlaybackRate(laneIndex) {
         const lane = state.lanes[laneIndex];
         if (!lane) return 1.0;
         const manualRate = Math.pow(2, lane.pitch / 12);
-        if (!isLaneSyncedFollower(laneIndex)) return manualRate;
+        if (!isLaneStretchSynced(laneIndex)) return manualRate;
         const masterIdx = getSyncMasterIndex();
         const master = state.lanes[masterIdx];
         const masterRate = Math.pow(2, master.pitch / 12);
@@ -1868,11 +1993,37 @@
       function applyAllSyncRates() {
         for (let i = 0; i < LANE_COUNT; i++) {
           audio.updateLaneRate(i, getEffectivePlaybackRate(i));
+          if (isLaneTrigSynced(i)) {
+            if (audio.retrigTimers.has(i) || audio.isLanePlaying(i)) {
+              audio.updateLaneLoop(i, false);
+              audio.startRetrigTimer(i);
+            }
+          } else {
+            audio.clearRetrig(i);
+            if (audio.isLanePlaying(i)) {
+              audio.updateLaneLoop(i, state.lanes[i].loop);
+            }
+          }
           if (laneDOM[i]) {
             updatePitchUI(i);
             updateSyncUI(i);
           }
         }
+      }
+
+      function triggerLaneAudition(i) {
+        const lane = state.lanes[i];
+        if (!lane || !lane.enabled || !lane.sample) return;
+        if (lane.muted) {
+          setStatus(`Lane 0${i + 1} is muted — unmute to audition.`, "warn");
+          return;
+        }
+        audio.resumeIfNeeded().then(() => {
+          const ok = audio.playLane(i);
+          if (!ok && lane.error) {
+            setStatus(`Lane 0${i + 1}: ${lane.error}`, "warn");
+          }
+        });
       }
 
       function randomSample() {
@@ -1984,7 +2135,8 @@
 
               <div class="lane-sync-grid">
                 <button type="button" class="ctrl-btn" data-action="master" title="Set this lane as the Duration Sync master reference loop">M</button>
-                <button type="button" class="ctrl-btn" data-action="mult" title="Cycle duration-match multiplier (½×, 1×, 2×)">1×</button>
+                <button type="button" class="ctrl-btn" data-action="syncmode" title="Toggle sync mode: STR (stretch playbackRate to match master) vs TRG (retrigger one-shot N times per master loop at natural pitch)">STR</button>
+                <button type="button" class="ctrl-btn" data-action="mult" title="Cycle duration multiplier (¼×, ½×, 1×, 2×, 4×) in STR mode, or hits per master (1, 2, 4, 8, 16) in TRG mode">1×</button>
                 <button type="button" class="ctrl-btn is-norm" data-action="norm" title="Toggle peak normalization (auto-gain toward -0.2 dBFS, max 10×)">NORM</button>
               </div>
 
@@ -2030,6 +2182,7 @@
             btnMute: row.querySelector('[data-action="mute"]'),
             btnLoop: row.querySelector('[data-action="loop"]'),
             btnMaster: row.querySelector('[data-action="master"]'),
+            btnSyncMode: row.querySelector('[data-action="syncmode"]'),
             btnMult: row.querySelector('[data-action="mult"]'),
             btnNorm: row.querySelector('[data-action="norm"]'),
             btnCopy: row.querySelector('[data-action="copy"]'),
@@ -2076,22 +2229,8 @@
         });
 
         // Click file info or waveform to audition manually
-        const triggerClickAudition = () => {
-          const lane = state.lanes[i];
-          if (!lane.enabled || !lane.sample) return;
-          if (lane.muted) {
-            setStatus(`Lane 0${i + 1} is muted — unmute to audition.`, "warn");
-            return;
-          }
-          audio.resumeIfNeeded().then(() => {
-            const ok = audio.playLane(i);
-            if (!ok && lane.error) {
-              setStatus(`Lane 0${i + 1}: ${lane.error}`, "warn");
-            }
-          });
-        };
-        refs.infoCol.addEventListener("click", triggerClickAudition);
-        refs.waveFrame.addEventListener("click", triggerClickAudition);
+        refs.infoCol.addEventListener("click", () => triggerLaneAudition(i));
+        refs.waveFrame.addEventListener("click", () => triggerLaneAudition(i));
 
         // Power toggle
         refs.btnPower.addEventListener("click", () => {
@@ -2157,13 +2296,34 @@
           renderAllLanes();
         });
 
-        // Duration-match multiplier toggle (½× -> 1× -> 2×)
-        refs.btnMult.addEventListener("click", () => {
+        // Sync mode toggle (STRETCH vs TRIG one-shot retrigger)
+        refs.btnSyncMode.addEventListener("click", () => {
           const lane = state.lanes[i];
-          lane.syncMult = lane.syncMult === 0.5 ? 1 : lane.syncMult === 1 ? 2 : 0.5;
+          lane.syncMode = lane.syncMode === "stretch" ? "trig" : "stretch";
           applyAllSyncRates();
           updateSyncUI(i);
-          setStatus(`Lane 0${i + 1} duration multiplier: ${formatSyncMult(lane.syncMult)}.`);
+          updatePitchUI(i);
+          setStatus(
+            `Lane 0${i + 1} sync mode: ${lane.syncMode === "trig" ? `TRIG (${lane.trigHits} hits/master at natural pitch)` : `STRETCH (${formatSyncMult(lane.syncMult)})`}.`
+          );
+        });
+
+        // Duration-match multiplier (¼×..4×) or TRIG hits-per-master (1..16)
+        refs.btnMult.addEventListener("click", () => {
+          const lane = state.lanes[i];
+          if (lane.syncMode === "trig") {
+            const idx = TRIG_HITS.indexOf(lane.trigHits);
+            lane.trigHits = TRIG_HITS[(idx + 1) % TRIG_HITS.length];
+            applyAllSyncRates();
+            updateSyncUI(i);
+            setStatus(`Lane 0${i + 1} retrigger: ${lane.trigHits} hit${lane.trigHits === 1 ? "" : "s"}/master.`);
+          } else {
+            const idx = SYNC_MULTS.indexOf(lane.syncMult);
+            lane.syncMult = SYNC_MULTS[(idx + 1) % SYNC_MULTS.length];
+            applyAllSyncRates();
+            updateSyncUI(i);
+            setStatus(`Lane 0${i + 1} duration multiplier: ${formatSyncMult(lane.syncMult)}.`);
+          }
         });
 
         // Per-lane Peak Normalization toggle
@@ -2293,15 +2453,15 @@
       function updatePitchUI(i) {
         const lane = state.lanes[i];
         const refs = laneDOM[i];
-        const synced = isLaneSyncedFollower(i);
+        const stretchSynced = isLaneStretchSynced(i);
         refs.pitchSlider.value = String(lane.pitch);
-        refs.pitchSlider.disabled = synced;
-        if (synced) {
+        refs.pitchSlider.disabled = stretchSynced;
+        if (stretchSynced) {
           const rate = getEffectivePlaybackRate(i);
           const effSt = 12 * Math.log2(rate);
           const stStr = effSt >= 0 ? `+${effSt.toFixed(1)}` : effSt.toFixed(1);
           refs.pitchBadge.textContent = `${rate.toFixed(2)}×`;
-          refs.pitchBadge.title = `Duration-Match Sync active (${rate.toFixed(3)}× ≈ ${stStr} st). Turn off Duration Sync to use manual pitch.`;
+          refs.pitchBadge.title = `Duration-Match Sync active (${rate.toFixed(3)}× ≈ ${stStr} st). Switch to TRG or turn off Duration Sync for manual pitch.`;
           refs.pitchBadge.classList.add("is-synced");
           refs.pitchBadge.classList.remove("shifted");
         } else {
@@ -2324,8 +2484,26 @@
           : isMaster
             ? "Auto-selected Duration Sync master"
             : "Set this lane as the Duration Sync master reference loop";
-        refs.btnMult.textContent = formatSyncMult(lane.syncMult);
-        refs.btnMult.classList.toggle("is-loop", lane.syncMult !== 1);
+
+        const isTrig = lane.syncMode === "trig";
+        refs.btnSyncMode.textContent = isTrig ? "TRG" : "STR";
+        refs.btnSyncMode.classList.toggle("is-trig", isTrig);
+        refs.btnSyncMode.title = isTrig
+          ? "TRIG mode: retriggers one-shot evenly per master loop at natural pitch (click for STRETCH)"
+          : "STRETCH mode: scales playbackRate to match master duration (click for TRIG)";
+
+        if (isTrig) {
+          refs.btnMult.textContent = `${lane.trigHits}×`;
+          refs.btnMult.classList.add("is-trig");
+          refs.btnMult.classList.remove("is-loop");
+          refs.btnMult.title = `Retrigger hits per master loop (${lane.trigHits}). Click to cycle 1 / 2 / 4 / 8 / 16.`;
+        } else {
+          refs.btnMult.textContent = formatSyncMult(lane.syncMult);
+          refs.btnMult.classList.remove("is-trig");
+          refs.btnMult.classList.toggle("is-loop", lane.syncMult !== 1);
+          refs.btnMult.title = `Duration-match multiplier (${formatSyncMult(lane.syncMult)}). Click to cycle ¼× / ½× / 1× / 2× / 4×.`;
+        }
+
         refs.btnNorm.classList.toggle("is-norm", lane.normEnabled);
         if (lane.maxPeak > 0) {
           const db = 20 * Math.log10(lane.normGain);
@@ -3094,7 +3272,14 @@
 
       // Keyboard shortcuts
       window.addEventListener("keydown", (e) => {
-        if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) {
+        const target = e.target;
+        const isTextControl = target && (
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable
+        );
+        if (isTextControl) {
           if (e.key === "Escape") {
             audio.stopAll();
             setStatus("All playback stopped.");
@@ -3111,6 +3296,22 @@
         } else if (e.key === "Escape") {
           audio.stopAll();
           setStatus("All playback stopped.");
+        } else if (!e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[1-6]$/.test(e.code)) {
+          const laneIdx = parseInt(e.code.slice(5), 10) - 1;
+          if (e.shiftKey) {
+            e.preventDefault();
+            const lane = state.lanes[laneIdx];
+            lane.enabled = !lane.enabled;
+            if (!lane.enabled) {
+              audio.stopLane(laneIdx);
+            }
+            applyAllSyncRates();
+            renderLane(laneIdx);
+            setStatus(`Lane 0${laneIdx + 1} ${lane.enabled ? "enabled" : "disabled"}.`);
+          } else {
+            e.preventDefault();
+            triggerLaneAudition(laneIdx);
+          }
         }
       });
 
