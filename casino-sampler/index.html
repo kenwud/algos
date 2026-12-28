@@ -1509,7 +1509,7 @@
       const SCAN_YIELD_EVERY = 200;
       const WAVEFORM_POINTS = 220;
       const SYNC_MULTS = [0.25, 0.5, 1, 2, 4];
-      const TRIG_HITS = [1, 2, 4, 8, 16];
+      const TRIG_HITS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
       /* =======================================================================
          APPLICATION STATE
@@ -1536,7 +1536,7 @@
           volume: 1.0,         // 0.0 .. 1.0 gain multiplier
           syncMult: 1,         // 0.25 | 0.5 | 1 | 2 | 4 duration multiplier
           syncMode: "stretch", // 'stretch' | 'trig' (one-shot retrigger per master cycle)
-          trigHits: 4,         // 1 | 2 | 4 | 8 | 16 hits per master loop in 'trig' mode
+          trigHits: 4,         // 0.25 | 0.5 | 1 | 2 | 4 | 8 | 16 hits per master loop in 'trig' mode
           normEnabled: true,   // per-lane peak normalization toggle
           maxPeak: 0,          // decoded PCM max abs peak (0..1)
           normGain: 1.0,       // computed normalization multiplier (<= 10)
@@ -2174,9 +2174,7 @@
       function formatSyncMult(mult) {
         if (mult === 0.25) return "¼×";
         if (mult === 0.5) return "½×";
-        if (mult === 2) return "2×";
-        if (mult === 4) return "4×";
-        return "1×";
+        return `${mult}×`;
       }
 
       function computeBufferMaxPeak(audioBuffer) {
@@ -2781,7 +2779,7 @@
             lane.trigHits = TRIG_HITS[(idx + 1) % TRIG_HITS.length];
             applyAllSyncRates();
             updateSyncUI(i);
-            setStatus(`Lane 0${i + 1} retrigger: ${lane.trigHits} hit${lane.trigHits === 1 ? "" : "s"}/master.`);
+            setStatus(`Lane 0${i + 1} retrigger: ${formatSyncMult(lane.trigHits)} (${lane.trigHits < 1 ? `1 hit every ${Math.round(1 / lane.trigHits)} master cycles` : `${lane.trigHits} hit${lane.trigHits === 1 ? "" : "s"}/master`}).`);
           } else {
             const idx = SYNC_MULTS.indexOf(lane.syncMult);
             lane.syncMult = SYNC_MULTS[(idx + 1) % SYNC_MULTS.length];
@@ -2958,10 +2956,10 @@
           : "STRETCH mode: scales playbackRate to match master duration (click for TRIG)";
 
         if (isTrig) {
-          refs.btnMult.textContent = `${lane.trigHits}×`;
+          refs.btnMult.textContent = formatSyncMult(lane.trigHits);
           refs.btnMult.classList.add("is-trig");
           refs.btnMult.classList.remove("is-loop");
-          refs.btnMult.title = `Retrigger hits per master loop (${lane.trigHits}). Click to cycle 1 / 2 / 4 / 8 / 16.`;
+          refs.btnMult.title = `Retrigger hits per master loop (${formatSyncMult(lane.trigHits)}). Click to cycle ¼× / ½× / 1× / 2× / 4× / 8× / 16×.`;
         } else {
           refs.btnMult.textContent = formatSyncMult(lane.syncMult);
           refs.btnMult.classList.remove("is-trig");
