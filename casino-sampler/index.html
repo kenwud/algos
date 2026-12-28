@@ -762,6 +762,14 @@
       color: var(--accent-cyan);
     }
 
+    .ctrl-btn.is-loop-overridden {
+      background: #141c2b;
+      border-color: var(--accent-gold-dim);
+      border-style: dashed;
+      color: var(--text-muted);
+      opacity: 0.72;
+    }
+
     .ctrl-btn.is-master {
       background: var(--accent-gold-dim);
       border-color: var(--accent-gold);
@@ -1641,15 +1649,15 @@
             latest = v;
           }
           if (!latest || !latest.buffer || latest.buffer.duration <= 0) return null;
-          const elapsedSec = Math.max(0, this.ctx.currentTime - latest.startCtxTime);
-          const playedSec = elapsedSec * latest.rate;
-          const startSec = latest.startSec ?? 0;
-          const endSec = latest.endSec ?? latest.buffer.duration;
-          const trimDur = Math.max(0.001, endSec - startSec);
-          const posSec = latest.loop
-            ? startSec + (playedSec % trimDur)
+          const rate = latest.playbackRate ?? latest.rate ?? 1;
+          const playedSec = Math.max(0, this.ctx.currentTime - latest.startCtxTime) * rate;
+          const startSec = Math.max(0, Math.min(latest.buffer.duration, latest.startSec ?? 0));
+          const endSec = Math.max(startSec + 0.001, Math.min(latest.buffer.duration, latest.endSec ?? latest.buffer.duration));
+          const trimmedDur = Math.max(0.001, endSec - startSec);
+          const rawPosSec = latest.loop
+            ? startSec + (playedSec % trimmedDur)
             : Math.min(endSec, startSec + playedSec);
-          return Math.max(0, Math.min(1, posSec / latest.buffer.duration));
+          return Math.max(0, Math.min(1, rawPosSec / latest.buffer.duration));
         }
 
         updateLaneTrim(laneIndex, trimStart, trimEnd) {
@@ -1657,8 +1665,8 @@
           if (!set) return;
           for (const voice of set) {
             if (!voice.buffer || voice.buffer.duration <= 0) continue;
-            const startSec = voice.buffer.duration * trimStart;
-            const endSec = voice.buffer.duration * trimEnd;
+            const startSec = Math.max(0, Math.min(voice.buffer.duration, voice.buffer.duration * trimStart));
+            const endSec = Math.max(startSec + 0.001, Math.min(voice.buffer.duration, voice.buffer.duration * trimEnd));
             voice.startSec = startSec;
             voice.endSec = endSec;
             if (voice.loop) {
@@ -1676,19 +1684,29 @@
           const master = state.lanes[masterIdx];
           if (!master) return 0;
           const masterRate = Math.pow(2, master.pitch / 12);
+          const buf = master.sample ? this.getCachedBuffer(masterIdx, master.sample.id) : null;
+          if (buf && buf.duration > 0) {
+            const startSec = Math.max(0, Math.min(buf.duration, buf.duration * master.trimStart));
+            const endSec = Math.max(startSec + 0.001, Math.min(buf.duration, buf.duration * master.trimEnd));
+            const trimmedDur = endSec - startSec;
+            return trimmedDur > 0 ? trimmedDur / masterRate : 0;
+          }
           const dur = getLaneTrimmedDuration(master) / masterRate;
           return dur > 0 ? dur : 0;
         }
 
-        _getNextSubdivisionTime(intervalSec, now) {
+        _snapNextBoundary(subdivDur, now) {
           if (this.masterCycleStartTime === null) {
             this.masterCycleStartTime = now;
           }
-          const elapsed = Math.max(0, now - this.masterCycleStartTime);
-          // Snap strictly to the Master's elapsed phase without resetting masterCycleStartTime
-          const phase = elapsed % Math.max(intervalSec, 0.001);
-          const remaining = intervalSec - phase;
-          return now + (remaining < 0.002 ? intervalSec : remaining);
+          const safeSubdiv = Math.max(0.03, subdivDur);
+          const steps = Math.ceil((now - this.masterCycleStartTime) / safeSubdiv);
+          return this.masterCycleStartTime + Math.max(0, steps) * safeSubdiv;
+        }
+
+        _getNextSubdivisionTime(intervalSec, now) {
+          const next = this._snapNextBoundary(intervalSec, now);
+          return next - now < 0.002 ? next + Math.max(0.03, intervalSec) : next;
         }
 
         armRetrig(laneIndex, anchorNow = null) {
@@ -1698,13 +1716,13 @@
           if (this.masterCycleStartTime === null) {
             this.masterCycleStartTime = now;
           }
-          const masterDur = this._getMasterEffectiveDuration();
-          if (masterDur <= 0) return;
+          const masterEffectiveDur = this._getMasterEffectiveDuration();
+          if (masterEffectiveDur <= 0) return;
           const lane = state.lanes[laneIndex];
-          const intervalSec = Math.max(0.03, masterDur / lane.trigHits);
+          const subdivDur = Math.max(0.03, masterEffectiveDur / lane.trigHits);
           this.retrigArmed.add(laneIndex);
           // Next hit after the downbeat aligns to the shared Master phase clock
-          this.retrigNextTime.set(laneIndex, this._getNextSubdivisionTime(intervalSec, now));
+          this.retrigNextTime.set(laneIndex, this._getNextSubdivisionTime(subdivDur, now));
           this._ensureScheduler();
         }
 
@@ -1714,19 +1732,17 @@
             this.disarmRetrig(laneIndex);
             return;
           }
-          const masterDur = this._getMasterEffectiveDuration();
-          if (masterDur <= 0) {
+          const masterEffectiveDur = this._getMasterEffectiveDuration();
+          if (masterEffectiveDur <= 0) {
             this.disarmRetrig(laneIndex);
             return;
           }
           const lane = state.lanes[laneIndex];
-          const intervalSec = Math.max(0.03, masterDur / lane.trigHits);
+          const subdivDur = Math.max(0.03, masterEffectiveDur / lane.trigHits);
           const now = this.ctx.currentTime;
-          // Recalculate next upcoming subdivision strictly from masterCycleStartTime
-          const masterElapsed = ((now - (this.masterCycleStartTime ?? now)) % masterDur + masterDur) % masterDur;
-          const nextInMaster = Math.ceil((masterElapsed + 0.002) / intervalSec) * intervalSec;
-          const delta = nextInMaster - masterElapsed;
-          this.retrigNextTime.set(laneIndex, now + delta);
+          // Snap forward to the next valid boundary strictly anchored to masterCycleStartTime
+          const nextTime = this._snapNextBoundary(subdivDur, now + 0.002);
+          this.retrigNextTime.set(laneIndex, nextTime);
         }
 
         disarmRetrig(laneIndex) {
@@ -1754,8 +1770,8 @@
               return;
             }
             const now = this.ctx.currentTime;
-            const masterDur = this._getMasterEffectiveDuration();
-            if (masterDur <= 0) {
+            const masterEffectiveDur = this._getMasterEffectiveDuration();
+            if (masterEffectiveDur <= 0) {
               for (const idx of Array.from(this.retrigArmed)) {
                 this.disarmRetrig(idx);
               }
@@ -1770,16 +1786,15 @@
                 this.disarmRetrig(laneIndex);
                 continue;
               }
-              const intervalSec = Math.max(0.03, masterDur / lane.trigHits);
+              const subdivDur = Math.max(0.03, masterEffectiveDur / lane.trigHits);
               let nextTime = this.retrigNextTime.get(laneIndex);
-              if (nextTime === undefined || nextTime < now - intervalSec) {
-                nextTime = this._getNextSubdivisionTime(intervalSec, now);
+              // Never let nextTime fall behind now (tab stutter or setting change)
+              if (nextTime === undefined || nextTime < now) {
+                nextTime = this._snapNextBoundary(subdivDur, now);
               }
               while (nextTime <= now + LOOKAHEAD_SEC) {
-                if (nextTime >= now - 0.015) {
-                  this._triggerOneShotAt(laneIndex, Math.max(now, nextTime));
-                }
-                nextTime += intervalSec;
+                this._triggerOneShotAt(laneIndex, Math.max(now, nextTime));
+                nextTime += subdivDur;
               }
               this.retrigNextTime.set(laneIndex, nextTime);
             }
@@ -1824,6 +1839,7 @@
             gain,
             buffer,
             rate,
+            playbackRate: rate,
             loop: false,
             startSec,
             endSec,
@@ -1895,9 +1911,11 @@
           const now = this.ctx.currentTime;
           for (const voice of set) {
             // Re-anchor playhead estimate on rate change
+            const oldRate = voice.playbackRate ?? voice.rate ?? 1;
             const elapsed = Math.max(0, now - voice.startCtxTime);
-            const playedSec = elapsed * voice.rate;
+            const playedSec = elapsed * oldRate;
             voice.rate = safeRate;
+            voice.playbackRate = safeRate;
             voice.startCtxTime = now - playedSec / safeRate;
             try {
               voice.source.playbackRate.setValueAtTime(safeRate, now);
@@ -1935,10 +1953,16 @@
         updateLaneLoop(laneIndex, shouldLoop) {
           const set = this.activeVoices.get(laneIndex);
           if (!set) return;
+          // Never allow Web Audio source.loop = true while synced TRG mode drives repetition
+          const effectiveLoop = isLaneTrigSynced(laneIndex) ? false : shouldLoop;
           for (const voice of set) {
-            voice.loop = shouldLoop;
+            voice.loop = effectiveLoop;
             try {
-              voice.source.loop = shouldLoop;
+              voice.source.loop = effectiveLoop;
+              if (effectiveLoop && voice.buffer && voice.buffer.duration > 0) {
+                voice.source.loopStart = voice.startSec ?? 0;
+                voice.source.loopEnd = voice.endSec ?? voice.buffer.duration;
+              }
             } catch (_) {}
           }
         }
@@ -1967,12 +1991,14 @@
             this.stopLane(laneIndex);
           }
 
-          // Anchor the single shared Master phase clock when the Master lane starts (unless manual audition while already synced)
+          // Anchor the single shared Master phase clock when the Master lane starts (unless manual audition or keepMasterClock)
           const masterIdx = getSyncMasterIndex();
-          if (state.durationSync && masterIdx === laneIndex && !isManual) {
-            this.masterCycleStartTime = now;
-          } else if (state.durationSync && this.masterCycleStartTime === null && !isManual) {
-            this.masterCycleStartTime = now;
+          if (!opts.keepMasterClock) {
+            if (state.durationSync && masterIdx === laneIndex && !isManual) {
+              this.masterCycleStartTime = now;
+            } else if (state.durationSync && this.masterCycleStartTime === null && !isManual) {
+              this.masterCycleStartTime = now;
+            }
           }
 
           const source = ctx.createBufferSource();
@@ -2002,6 +2028,7 @@
             gain,
             buffer,
             rate,
+            playbackRate: rate,
             loop: isLooping,
             startSec,
             endSec,
@@ -2267,19 +2294,37 @@
         return Math.max(0.05, Math.min(16, rawRate));
       }
 
-      function applyAllSyncRates() {
+      function isSyncClockActive() {
+        if (!state.durationSync) return false;
+        const masterIdx = getSyncMasterIndex();
+        if (masterIdx === null) return false;
+        if (audio.isLanePlaying(masterIdx) || audio.retrigArmed.size > 0) return true;
         for (let i = 0; i < LANE_COUNT; i++) {
+          if (audio.isLanePlaying(i)) return true;
+        }
+        return false;
+      }
+
+      function applyAllSyncRates() {
+        const clockActive = isSyncClockActive();
+        for (let i = 0; i < LANE_COUNT; i++) {
+          const lane = state.lanes[i];
           audio.updateLaneRate(i, getEffectivePlaybackRate(i));
           if (isLaneTrigSynced(i)) {
+            audio.updateLaneLoop(i, false);
             if (audio.retrigArmed.has(i)) {
-              audio.updateLaneLoop(i, false);
               // Recalculate next upcoming subdivision strictly from masterCycleStartTime without resetting clock
               audio.recalcLaneSchedule(i);
+            } else if (clockActive && lane.enabled && !lane.muted && lane.sample && !lane.error) {
+              // Auto-arm newly switched/adjusted TRG lane onto the running Master phase clock
+              audio.retrigArmed.add(i);
+              audio.recalcLaneSchedule(i);
+              audio._ensureScheduler();
             }
           } else {
             audio.disarmRetrig(i);
             if (audio.isLanePlaying(i)) {
-              audio.updateLaneLoop(i, state.lanes[i].loop);
+              audio.updateLaneLoop(i, lane.loop);
             }
           }
           if (laneDOM[i]) {
@@ -2654,12 +2699,46 @@
           setStatus(`Lane 0${i + 1} ${lane.muted ? "muted" : "unmuted"}.`);
         });
 
-        // Loop toggle
+        // Loop toggle — immediately starts/stops live looping playback
         refs.btnLoop.addEventListener("click", () => {
           const lane = state.lanes[i];
           lane.loop = !lane.loop;
-          audio.updateLaneLoop(i, lane.loop);
-          applyAllSyncRates();
+
+          if (lane.loop) {
+            const clockWasActive = isSyncClockActive();
+            applyAllSyncRates();
+            if (lane.enabled && !lane.muted && lane.sample && !lane.error) {
+              if (isLaneTrigSynced(i)) {
+                // TRG mode stays driven by the Master subdivision clock
+                if (!clockWasActive && !audio.retrigArmed.has(i)) {
+                  audio.resumeIfNeeded().then(() => {
+                    audio.playLane(i, { forcePoly: true });
+                  });
+                }
+              } else if (audio.isLanePlaying(i)) {
+                // Seamlessly enable looping on the active voice without cutting off
+                audio.updateLaneLoop(i, true);
+              } else {
+                // Immediately start playing in loop mode without resetting masterCycleStartTime
+                audio.resumeIfNeeded().then(() => {
+                  const masterIdx = getSyncMasterIndex();
+                  const keepMasterClock = Boolean(
+                    state.durationSync &&
+                    clockWasActive &&
+                    masterIdx !== null &&
+                    masterIdx !== i &&
+                    audio.masterCycleStartTime !== null
+                  );
+                  audio.playLane(i, { forcePoly: true, keepMasterClock });
+                });
+              }
+            }
+          } else {
+            // Turn off looping cleanly so active voices finish their current pass (or disarm TRG)
+            audio.updateLaneLoop(i, false);
+            applyAllSyncRates();
+          }
+
           renderLane(i);
           setStatus(`Lane 0${i + 1} loop ${lane.loop ? "ON" : "OFF"}.`);
         });
@@ -2888,6 +2967,17 @@
           refs.btnMult.classList.remove("is-trig");
           refs.btnMult.classList.toggle("is-loop", lane.syncMult !== 1);
           refs.btnMult.title = `Duration-match multiplier (${formatSyncMult(lane.syncMult)}). Click to cycle ¼× / ½× / 1× / 2× / 4×.`;
+        }
+
+        // Clarify visually when TRG overrides source.loop on a synced follower lane
+        const trigActive = isLaneTrigSynced(i);
+        refs.btnLoop.classList.toggle("is-loop-overridden", trigActive);
+        if (trigActive) {
+          refs.btnLoop.classList.remove("is-loop");
+          refs.btnLoop.title = "TRG mode drives repetition on the Master subdivision clock (raw audio looping is disabled). Click to turn off sync/loop.";
+        } else {
+          refs.btnLoop.classList.toggle("is-loop", lane.loop);
+          refs.btnLoop.title = "Loop lane playback";
         }
 
         refs.btnNorm.classList.toggle("is-norm", lane.normEnabled);
