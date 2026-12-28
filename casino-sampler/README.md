@@ -15,40 +15,38 @@ Everything runs **strictly client-side** in your browser inside `index.html` —
 ### Vertical Reel Controls
 Each of the 6 vertical slot-machine lanes contains:
 - **Power (`ON` / `OFF`)**: Excludes the lane from spins, playback, and sync.
-- **Sample Readout & Waveform**: Shows truncated filename, folder path (hover for full relative path), duration/format metadata, and a top-to-bottom HiDPI `<canvas>` waveform with a live playhead. Click the info area or waveform to audition.
-- **`ROLL` / `LOCK` / `MUTE` / `LOOP`**: Reroll a single lane, lock it across master spins, silence its audio, or enable continuous looping.
-- **Pitch (`-12` to `+12` st)**: Live `playbackRate` adjustment. Click the readout badge or double-click the slider to reset to `0 st`.
-- **Volume (`0%`–`100%`)**: Per-lane Web Audio `GainNode` multiplier. Click the readout badge or double-click the slider to reset to `100%`.
+- **Sample Readout & Waveform**: Truncated filename, folder path (hover for full relative path), duration/format metadata (`*` indicates trimmed duration), and a top-to-bottom HiDPI `<canvas>` waveform with a live playhead. Click the info area or waveform to audition.
+- **Trim Bars & `✂ TRIM`**: Drag the top/bottom cyan handles directly on the waveform to trim `START`/`END` (outside regions dim; double-click waveform or click the `0–100%` readout to reset). Click **`✂ TRIM`** to auto-trim leading/trailing silence (threshold `0.015`, ~1.5 ms pad).
+- **`ROLL` / `LOCK` / `MUTE` / `LOOP`**: Reroll a single lane, lock it across master spins, silence its audio, or start/stop live looping immediately (toggling `LOOP` ON starts playback right away; toggling OFF lets the current pass finish).
+- **Pitch (`-12` to `+12` st)**: Live `playbackRate` adjustment. Click the badge or double-click the slider to reset to `0 st`.
+- **Volume (`0%`–`100%`)**: Per-lane Web Audio `GainNode` multiplier. Click the badge or double-click the slider to reset to `100%`.
 - **`COPY` / `SAVE` / `DRAG ↗`**: Copy the relative path to the clipboard, download the file to drag from your browser's Downloads bar into a DAW like FL Studio, or drag text path data (browser security blocks direct OS OLE drag-and-drop into desktop DAWs).
 
 ### Global Controls
-- **Preview Mode (`MONO` / `POLY`)**: Tape-scrubber monophonic auditioning or overlapping polyphonic layering.
-- **Hover Audition**: Toggle automatic preview when hovering over a lane.
-- **Crash (`ON` / `OFF`)**: Fires all enabled, unmuted, unlocked lanes simultaneously when a master spin lands.
-- **Fire All / Stop All / Unlock All**: Trigger, silence, or unlock all 6 lanes at once.
+- **Preview Mode (`MONO` / `POLY`)**: Starts in **`POLY`** (overlapping previews). Switch to `MONO` for tape-scrubber auditioning.
+- **Hover Audition (`ON` by default)**: Toggle automatic preview when hovering over a lane.
+- **Crash (`ON` by default)**: Fires all enabled, unmuted, loaded lanes—including `LOCK`ed lanes—together on a shared timestamp when a master spin lands.
+- **Duration Sync (`OFF` by default)**: Aligns looped lanes strictly using trimmed `buffer.duration` and `playbackRate` (no BPM detection).
+- **Auto-Norm (`ON` by default)**: Peak-normalizes lanes toward `-0.2 dBFS` (capped at `10×` / `+20 dB`).
+- **Fire All / Stop All / Unlock All**: Trigger (phase-aligned), silence, or unlock all 6 lanes at once.
 - **SPIN / PULL LEVER**: Plays a stepped 1.0s vertical snap scramble across unlocked enabled lanes while decoding winners in parallel.
 
 ### Duration-Match Sync (No BPM Detection)
-- Toggle **Duration Sync** in the top toolbar to align looped lanes strictly using `buffer.duration` and `playbackRate` (no BPM analysis or filename parsing).
 - Click **`M`** on any lane to set it as the master reference loop (defaults to the first locked+looped enabled lane, or the first looped enabled lane).
-- **`STR` (Stretch Mode)**: Overrides the follower lane's `playbackRate` using:
-  `lane.duration / (masterEffectiveDuration * multiplier)`
-  where `masterEffectiveDuration = master.duration / master.playbackRate`. Cycle the multiplier through **`¼×` → `½×` → `1×` → `2×` → `4×`** to match long or short loops without extreme speeds. The pitch badge shows the computed ratio (and effective semitones on hover).
-- **`TRG` (One-Shot Retrigger Mode)**: Keeps short one-shots at their natural **Pitch** slider setting and retriggers them evenly **`1 / 2 / 4 / 8 / 16`** times per master loop cycle (e.g., firing a crisp 0.26s hi-hat as 8th/16th notes over a 4.00s break).
+- **`STR` (Stretch Mode)**: Overrides the follower lane's `playbackRate` using `trimmedDur / (masterEffectiveDur * multiplier)` where `masterEffectiveDur = masterTrimmedDur / master.playbackRate`. Cycle **`¼×` → `½×` → `1×` → `2×` → `4×`**.
+- **`TRG` (One-Shot Retrigger Mode)**: Keeps short one-shots at their natural **Pitch** slider setting and overrides raw `source.loop` to fire on a single shared Master phase clock. Cycle **`¼×` → `½×` → `1×` → `2×` → `4×` → `8×` → `16×`** (`¼×`/`½×` trigger once every 4 or 2 Master cycles). Changing settings while the Master is running auto-arms/reschedules without resetting the clock, and manual triggers (`1–6` / click) audition without shifting the schedule.
 
 ### Per-Lane Peak Normalization (Auto-Gain)
-- When decoding each lane's `AudioBuffer`, Casino Sampler scans all channels for the absolute maximum PCM peak (`maxPeak`) and computes:
-  `normGain = maxPeak > 0.0001 ? Math.min(0.98 / maxPeak, 10) : 1.0`
-  (capped at `10×` / `+20 dB` to avoid boosting near-silent noise floors).
-- Enabled by default globally (**Auto-Norm: ON**) and toggleable per lane (**`NORM`**).
-- Multiplies into the lane's `GainNode` alongside the manual volume slider (`volume * normGain`) and scales the vertical waveform display so quiet samples visibly fill the reel strip.
+- Scans each decoded `AudioBuffer` across all channels for `maxPeak` and computes `normGain = maxPeak > 0.0001 ? Math.min(0.98 / maxPeak, 10) : 1.0`.
+- Multiplies into the lane's `GainNode` alongside the manual volume slider (`volume * normGain`) and scales the vertical waveform display when **`NORM`** is enabled.
 
 ## Keyboard Shortcuts
 - **`Space`**: Spin / Pull Lever
 - **`Esc`**: Stop all playback (or close the folder manager modal)
-- **`1`–`6`**: Trigger / audition lanes 1–6 immediately
+- **`1`–`6`**: Trigger / audition lanes 1–6 immediately (decoupled from `TRG` clock)
 - **`Shift + 1`–`6`**: Toggle lanes 1–6 `ON` / `OFF`
 - **Double-click Pitch / Volume slider** (or click readout badge): Reset to `0 st` / `100%`
+- **Double-click Waveform** (or click trim readout): Reset trim to `0–100%`
 
 ## Running Locally or on GitHub Pages
 - **GitHub Pages (Recommended)**: Host `index.html` over `https://` to enable `window.showDirectoryPicker()`.
